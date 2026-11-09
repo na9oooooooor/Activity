@@ -27,7 +27,12 @@ struct OnboardingView: View {
                 pageIndicator
                     .padding(.horizontal, 24)
                     .padding(.top, 16)
-
+                if page == 0 {
+                    AppLanguagePicker()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 24)
+                        .padding(.top, 12)
+                }
                 GeometryReader { geometry in
                     ScrollView(.vertical) {
                         Group {
@@ -350,7 +355,7 @@ struct OnboardingView: View {
     }
     private func targetReference(
         value: String,
-        description: String
+        description: LocalizedStringKey
     ) -> some View {
         VStack(
             alignment: .leading,
@@ -420,8 +425,7 @@ struct OnboardingView: View {
             ) {
                 permissionRow(
                     icon: "figure.run",
-                    text:
-                        "Workouts and exercise minutes"
+                    text: "Workouts and exercise minutes"
                 )
 
                 permissionRow(
@@ -464,7 +468,7 @@ struct OnboardingView: View {
             }
             .font(.footnote)
             .foregroundStyle(.secondary)
-
+            WorkoutBirthYearPicker()
             if let errorMessage {
                 Text(errorMessage)
                     .font(.footnote)
@@ -475,7 +479,7 @@ struct OnboardingView: View {
 
     private func permissionRow(
         icon: String,
-        text: String
+        text: LocalizedStringKey
     ) -> some View {
 
         Label(text, systemImage: icon)
@@ -537,10 +541,9 @@ struct OnboardingView: View {
                         )
                 } else {
                     Text(
-                        healthKit.accessState
-                            == .requestFinished
-                            ? "Start"
-                            : "Connect and Start"
+                        healthKit.accessState == .requestFinished
+                            ? LocalizedStringKey("Start")
+                            : LocalizedStringKey("Connect and Start")
                     )
                     .frame(
                         maxWidth: .infinity

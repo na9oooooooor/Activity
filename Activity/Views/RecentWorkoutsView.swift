@@ -6,9 +6,13 @@ struct RecentWorkoutsView: View {
         sort: \StoredWorkout.startDate,
         order: .reverse
     )
-    private var workouts:
+    private var allWorkouts:
         [StoredWorkout]
-
+    
+    private var workouts: [StoredWorkout] {
+        allWorkouts.filter { $0.hiddenFromEnough != true }
+    }
+    
     let healthKit: HealthKitService
     let onWorkoutsChanged: () -> Void
 
@@ -91,10 +95,7 @@ struct RecentWorkoutsView: View {
             }
 
             Text(
-                workout.startDate.formatted(
-                    date: .abbreviated,
-                    time: .shortened
-                )
+                workout.startDate.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(AppLanguage.currentLocale))
             )
             .font(.subheadline)
             .foregroundStyle(.secondary)
@@ -145,7 +146,7 @@ struct RecentWorkoutsView: View {
             forRawValue:
                 workout.activityTypeRawValue
         )?.title
-        ?? "Workout"
+        ?? AppLanguage.text("Workout")
     }
 
     private func formattedDuration(
@@ -164,7 +165,7 @@ struct RecentWorkoutsView: View {
         _ workout: StoredWorkout
     ) -> String {
         if isCreatedByThisApp(workout) {
-            return "Added here"
+            return AppLanguage.localized("Added here")
         }
 
         return workout.sourceName

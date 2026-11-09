@@ -22,12 +22,12 @@ struct GuidanceSettingsView: View {
             Section {
                 LabeledContent(
                     "Aerobic",
-                    value: "150 min"
+                    value: AppLanguage.localized("150 min")
                 )
 
                 LabeledContent(
                     "Strength",
-                    value: "2 days"
+                    value: AppLanguage.localized("2 days")
                 )
             } header: {
                 Text("Starting guidance")
@@ -51,7 +51,7 @@ struct GuidanceSettingsView: View {
                             formatted(
                                 currentTargets
                                     .aerobicMinimumMinutes
-                            ) + " min"
+                            ) + " " + AppLanguage.text("min")
                     )
 
                     LabeledContent(
@@ -60,7 +60,7 @@ struct GuidanceSettingsView: View {
                             String(
                                 currentTargets
                                     .strengthMinimumDays
-                            ) + " days"
+                            ) + " " + AppLanguage.text("days")
                     )
                 }
             }

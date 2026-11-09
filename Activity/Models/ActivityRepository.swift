@@ -3,16 +3,34 @@
 import Foundation
 import SwiftData
 
+nonisolated struct ActivityStripWorkout: Identifiable, Sendable {
+    let id: String
+    let activityTypeRawValue: Int
+    let role: WorkoutRole
+    let durationMinutes: Double
+    let moderateMinutes: Double
+    let vigorousMinutes: Double
+}
+
 struct ActivityStripDay:
     Identifiable,
     Sendable {
 
     let dayStart: Date
 
-    let moderateEquivalentMinutes:
-        Double
+    let moderateMinutes: Double
+    let vigorousMinutes: Double
+    let workouts: [ActivityStripWorkout]
 
-    let isStrengthDay: Bool
+    var moderateEquivalentMinutes: Double {
+        moderateMinutes + 2 * vigorousMinutes
+    }
+
+    let strengthWorkoutCount: Int
+
+    var isStrengthDay: Bool {
+        strengthWorkoutCount > 0
+    }
     let hasData: Bool
     let isToday: Bool
 
@@ -34,7 +52,7 @@ struct DashboardInput {
     let targets: ActivityTargets
 
     let usesCustomActivityTargets: Bool
-
+    let analysisTimeZoneIdentifier: String
     let windowStart: Date
     let windowEnd: Date
 }
@@ -56,41 +74,41 @@ enum ManualWorkoutError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidActivityType:
-            return "Choose a workout type."
+            return AppLanguage.localized("Choose a workout type.")
 
         case .invalidDuration:
-            return """
+            return AppLanguage.localized("""
             Enter a workout duration between 1 minute \
             and 24 hours.
-            """
+            """)
 
         case .workoutNotFinished:
-            return """
+            return AppLanguage.localized("""
             A manual workout must finish before the \
             current time.
-            """
+            """)
 
         case .roleRequired:
-            return """
+            return AppLanguage.localized("""
             Choose whether the workout was aerobic, \
             strength, both or neither.
-            """
+            """)
 
         case .intensityRequired:
-            return """
+            return AppLanguage.localized("""
             Choose the aerobic intensity.
-            """
+            """)
 
         case .invalidAerobicMinutes:
-            return """
+            return AppLanguage.localized("""
             Enter valid aerobic minutes.
-            """
+            """)
 
         case .aerobicMinutesExceedDuration:
-            return """
+            return AppLanguage.localized("""
             Aerobic minutes cannot be longer than the \
             workout duration.
-            """
+            """)
         }
     }
 }
@@ -269,6 +287,7 @@ final class ActivityRepository {
         )
 
         var insertedCount = 0
+        var insertedStrengthCount = 0
         var updatedCount = 0
 
         for incoming in incomingWorkouts {
@@ -323,21 +342,7 @@ final class ActivityRepository {
             } else {
                 effectiveIntensity =
                     effectiveRole.includesAerobic
-                    ? AutomaticIntensityClassifier
-                        .classify(
-                            workoutStart:
-                                incoming.startDate,
-                            workoutEnd:
-                                incoming.endDate,
-                            recordedDurationMinutes:
-                                incoming
-                                    .recordedDurationMinutes,
-                            physicalEffort:
-                                incoming
-                                    .physicalEffortSamples,
-                            averageMETs:
-                                incoming.averageMETs
-                        )
+                ? AutomaticIntensityClassifier.classify(incoming)
                     : AutomaticIntensityResult(
                         moderateMinutes: nil,
                         vigorousMinutes: nil,
@@ -379,6 +384,7 @@ final class ActivityRepository {
                         == "userReviewed"
 
                 if !keepOlderLocalManualEntry {
+                    existing.intensityTimelineData = effectiveIntensity.timelineData
                     existing.workoutRole =
                         effectiveRole
 
@@ -435,7 +441,7 @@ final class ActivityRepository {
                         effectiveIntensity
                             .sourceRawValue
                 )
-
+                stored.intensityTimelineData = effectiveIntensity.timelineData
                 modelContext.insert(stored)
 
                 storedByUUID[
@@ -443,6 +449,9 @@ final class ActivityRepository {
                 ] = stored
 
                 insertedCount += 1
+                if stored.countsTowardStrength {
+                    insertedStrengthCount += 1
+                }
             }
         }
 
@@ -450,7 +459,8 @@ final class ActivityRepository {
 
         return WorkoutImportResult(
             insertedCount: insertedCount,
-            updatedCount: updatedCount
+            updatedCount: updatedCount,
+            insertedStrengthCount: insertedStrengthCount
         )
     }
     
@@ -509,6 +519,99 @@ final class ActivityRepository {
             through: workout.endDate,
             calculatedAt: calculatedAt
         )
+    }
+    
+    func restoreAutomaticIntensity(
+        for workout: StoredWorkout,
+        using incoming: HealthKitWorkoutValue
+    ) throws -> Bool {
+        guard workout.healthKitUUID == incoming.healthKitUUID,
+              workout.workoutRole.includesAerobic,
+              workout.workoutRoleSource != .manualEntry,
+              workout.intensitySourceRawValue == "userReviewed",
+              incoming.manualRole == nil
+        else {
+            return false
+        }
+
+        let result = AutomaticIntensityClassifier.classify(incoming)
+        guard let moderate = result.moderateMinutes,
+              let vigorous = result.vigorousMinutes
+        else {
+            return false
+        }
+
+        _ = try loadOrCreateSettings()
+        workout.moderateMinutes = moderate
+        workout.vigorousMinutes = vigorous
+        workout.intensitySourceRawValue = result.sourceRawValue
+        workout.intensityTimelineData = result.timelineData
+
+        do {
+            try rebuildDailyActivityRecords(
+                from: workout.startDate,
+                through: workout.endDate
+            )
+        } catch {
+            modelContext.rollback()
+            throw error
+        }
+
+        return true
+    }
+    
+    func applyHealthKitWorkoutDeletions(
+        _ deletedIDs: Set<String>,
+        calculatedAt: Date
+    ) throws {
+        guard !deletedIDs.isEmpty else { return }
+
+        let matches = try modelContext.fetch(FetchDescriptor<StoredWorkout>())
+            .filter { deletedIDs.contains($0.healthKitUUID) }
+
+        guard !matches.isEmpty else { return }
+
+        let settings = try loadOrCreateSettings()
+        let calendar = makeCalendar(using: settings)
+        let workoutsByDay = Dictionary(grouping: matches) { workout in
+            activityDayStart(
+                containing: workout.startDate,
+                calendar: calendar,
+                startHour: settings.activityDayStartHour
+            )
+        }
+
+        for (day, workouts) in workoutsByDay {
+            for workout in workouts {
+                modelContext.delete(workout)
+            }
+
+            do {
+                try rebuildDailyActivityRecords(
+                    from: day,
+                    through: day,
+                    calculatedAt: calculatedAt
+                )
+            } catch {
+                modelContext.rollback()
+                throw error
+            }
+        }
+    }
+    
+    func hideWorkoutFromEnough(_ workout: StoredWorkout) throws {
+        _ = try loadOrCreateSettings()
+        workout.hiddenFromEnough = true
+
+        do {
+            try rebuildDailyActivityRecords(
+                from: workout.startDate,
+                through: workout.endDate
+            )
+        } catch {
+            modelContext.rollback()
+            throw error
+        }
     }
     
     func deleteStoredWorkout(
@@ -1023,6 +1126,8 @@ final class ActivityRepository {
                 settings.activityTargets,
             usesCustomActivityTargets:
                 settings.usesCustomActivityTargets,
+            analysisTimeZoneIdentifier:
+                settings.analysisTimeZoneIdentifier,
             windowStart: windowStart,
             windowEnd: now
         )
@@ -1085,7 +1190,7 @@ final class ActivityRepository {
         settings.strengthTargetDays =
             min(
                 7,
-                max(1, strengthDays)
+                max(0, strengthDays)
             )
 
         settings.usesCustomActivityTargets =
@@ -1413,7 +1518,8 @@ final class ActivityRepository {
 
         return allWorkouts
             .filter { workout in
-                workout.startDate >= startDate
+                workout.hiddenFromEnough != true
+                    && workout.startDate >= startDate
                     && workout.startDate < endDate
             }
             .sorted { first, second in
@@ -1544,15 +1650,21 @@ final class ActivityRepository {
             result.append(
                 ActivityStripDay(
                     dayStart: dayStart,
-                    moderateEquivalentMinutes:
-                        record?
-                            .guidelineModerateEquivalentMinutes
-                        ?? 0,
-                    isStrengthDay:
-                        record?.isStrengthDay
-                        ?? dailyWorkouts.contains {
-                            $0.countsTowardStrength
-                        },
+                    moderateMinutes: record?.moderateMinutes ?? 0,
+                    vigorousMinutes: record?.vigorousMinutes ?? 0,
+                    workouts: dailyWorkouts.map { workout in
+                        ActivityStripWorkout(
+                            id: workout.healthKitUUID,
+                            activityTypeRawValue: workout.activityTypeRawValue,
+                            role: workout.workoutRole,
+                            durationMinutes: workout.durationMinutes,
+                            moderateMinutes: workout.moderateMinutes ?? 0,
+                            vigorousMinutes: workout.vigorousMinutes ?? 0
+                        )
+                    },
+                    strengthWorkoutCount:
+                        record?.strengthWorkoutCount
+                        ?? dailyWorkouts.filter { $0.countsTowardStrength }.count,
                     hasData: hasData,
                     isToday:
                         dayKey == currentDayKey

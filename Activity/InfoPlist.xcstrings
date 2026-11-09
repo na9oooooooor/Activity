@@ -1,0 +1,64 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "CFBundleDisplayName" : {
+      "comment" : "Bundle display name",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Enough"
+          }
+        }
+      }
+    },
+    "CFBundleName" : {
+      "comment" : "Bundle name",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Activity"
+          }
+        }
+      }
+    },
+    "NSHealthShareUsageDescription" : {
+      "comment" : "Privacy - Health Share Usage Description",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enough reads your workouts, exercise minutes, steps, distance, stand hours, and active energy to show your activity progress. It uses your date of birth, resting heart rate, and workout heart rate to estimate how hard you worked during a workout."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enough อ่านข้อมูลการออกกำลังกาย จำนวนนาทีที่ออกกำลังกาย จำนวนก้าว ระยะทาง ชั่วโมงที่ยืน และพลังงานที่ใช้ระหว่างทำกิจกรรม เพื่อแสดงความคืบหน้าของคุณ แอปใช้วันเกิด อัตราการเต้นของหัวใจขณะพัก และอัตราการเต้นของหัวใจระหว่างออกกำลังกาย เพื่อประเมินความหนักของการออกกำลังกาย"
+          }
+        }
+      }
+    },
+    "NSHealthUpdateUsageDescription" : {
+      "comment" : "Privacy - Health Update Usage Description",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enough saves workouts you add manually to Apple Health so they stay with your other health and fitness data."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enough บันทึกการออกกำลังกายที่คุณเพิ่มด้วยตนเองลงใน Apple Health เพื่อให้เก็บไว้รวมกับข้อมูลสุขภาพและการออกกำลังกายอื่น ๆ ของคุณ"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

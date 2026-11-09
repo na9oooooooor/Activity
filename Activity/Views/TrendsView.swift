@@ -58,13 +58,13 @@ enum TrendPeriod:
     var title: String {
         switch self {
         case .sevenDays:
-            return "Last 7 days"
+            return AppLanguage.localized("Last 7 days")
 
         case .thirtyDays:
-            return "Last 30 days"
+            return AppLanguage.localized("Last 30 days")
 
         case .ninetyDays:
-            return "Last 90 days"
+            return AppLanguage.localized("Last 90 days")
         }
     }
 
@@ -94,6 +94,7 @@ struct TrendsView: View {
         PurchaseManager
 
     let healthKit: HealthKitService
+    let dashboardInput: DashboardInput?
     let onWorkoutsChanged: () -> Void
     let onShowSettings: () -> Void
 
@@ -119,14 +120,14 @@ struct TrendsView: View {
         TrendPeriod = .sevenDays
 
     @State private var showingPaywall = false
-
+    @State private var showingPersonalComparison = false
     @State private var pendingPeriod:
         TrendPeriod?
     
     private var recentWorkouts:
         [StoredWorkout] {
 
-        Array(allWorkouts.prefix(3))
+            Array(allWorkouts.filter { $0.hiddenFromEnough != true }.prefix(3))
     }
     
     private var periodSelection:
@@ -257,14 +258,14 @@ struct TrendsView: View {
             startDate.formatted(
                 .dateTime
                     .day()
-                    .month(.abbreviated)
+                    .month(.abbreviated).locale(AppLanguage.currentLocale)
             )
 
         let end =
             endDate.formatted(
                 .dateTime
                     .day()
-                    .month(.abbreviated)
+                    .month(.abbreviated).locale(AppLanguage.currentLocale)
             )
 
         return "\(start) – \(end)"
@@ -474,7 +475,7 @@ struct TrendsView: View {
                 spacing: 14
             ) {
                 Text(
-                    "Covered \(coveredWeekCount) of \(weekCoverage.count) \(weekCoverage.count == 1 ? "week" : "weeks")"
+                    "Covered \(coveredWeekCount) of \(weekCoverage.count) \(AppLanguage.text(weekCoverage.count == 1 ? "week" : "weeks"))"
                 )
                 .font(
                     .system(
@@ -634,7 +635,7 @@ struct TrendsView: View {
                     stepsSection
                         .activityCard()
                         .padding(.bottom, 26)
-
+                    recentPatternCard
                     movementSummary
                         .padding(.bottom, 28)
 
@@ -682,7 +683,39 @@ struct TrendsView: View {
 
     }
     
+    @ViewBuilder
+    private var recentPatternCard: some View {
+        if dashboardInput != nil {
+            Button {
+                if purchases.hasPlusAccess {
+                    showingPersonalComparison = true
+                } else {
+                    showingPaywall = true
+                }
+            } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(
+                        "Your recent pattern",
+                        systemImage: purchases.hasPlusAccess
+                            ? "chart.line.uptrend.xyaxis"
+                            : "lock"
+                    )
+                    .font(.headline)
+                    .foregroundStyle(.primary)
 
+                    Text("Compare your last 30 completed days with the 60 before them.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .activityCard()
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.bottom, 26)
+        }
+    }
+    
     private var header: some View {
         HStack(
             alignment: .center,
@@ -756,7 +789,7 @@ struct TrendsView: View {
                 TrendPeriod.allCases
             ) { option in
                 HStack(spacing: 4) {
-                    Text(option.rawValue)
+                    Text(LocalizedStringKey(option.rawValue))
 
                     if option != .sevenDays
                         && !purchases
@@ -805,7 +838,7 @@ struct TrendsView: View {
                     ),
                 unit: "min",
                 target:
-                    aerobicTarget + " min",
+                    aerobicTarget + " " + AppLanguage.text("min"),
                 targetMet:
                     aerobicWeeklyPace
                     >= targets
@@ -830,7 +863,7 @@ struct TrendsView: View {
                     ),
                 unit: "days",
                 target:
-                    strengthTarget + " days",
+                    strengthTarget + " " + AppLanguage.text("days"),
                 targetMet:
                     strengthWeeklyPace
                     >= Double(
@@ -852,7 +885,7 @@ struct TrendsView: View {
             alignment: .leading,
             spacing: 9
         ) {
-            Text(title)
+            Text(LocalizedStringKey(title))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
@@ -867,7 +900,7 @@ struct TrendsView: View {
                     )
                     .fontWidth(.condensed)
 
-                Text(unit)
+                Text(LocalizedStringKey(unit))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -978,13 +1011,7 @@ struct TrendsView: View {
                     position: .top,
                     alignment: .trailing
                 ) {
-                    Text(
-                        formatted(
-                            dailyAerobicPace,
-                            digits: 0
-                        )
-                        + " min/day pace"
-                    )
+                    Text(AppLanguage.localized("\(formatted(dailyAerobicPace, digits: 0)) min/day pace"))
                     .font(.caption2)
                     .fontWeight(.medium)
                     .foregroundStyle(.secondary)
@@ -1049,14 +1076,7 @@ struct TrendsView: View {
                         .font(.title3)
                         .fontWeight(.semibold)
 
-                    Text(
-                        "Each square is one day · "
-                        + formatted(
-                            strengthWeeklyPace,
-                            digits: 1
-                        )
-                        + " per week on average"
-                    )
+                    Text(AppLanguage.localized("Each square is one day · \(formatted(strengthWeeklyPace, digits: 1)) per week on average"))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(
@@ -1075,8 +1095,8 @@ struct TrendsView: View {
 
                     Text(
                         strengthDayCount == 1
-                            ? "day"
-                            : "days"
+                            ? AppLanguage.text("day")
+                            : AppLanguage.text("days")
                     )
                     .font(.caption)
                 }
@@ -1225,18 +1245,13 @@ struct TrendsView: View {
         _ record: DailyActivityRecord
     ) -> String {
         let date =
-            record.dayStart.formatted(
-                date: .abbreviated,
-                time: .omitted
-            )
+            record.dayStart.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(AppLanguage.currentLocale))
 
         if record.isStrengthDay {
-            return date
-                + ", strength day recorded"
+            return AppLanguage.localized("\(date), strength day recorded")
         }
 
-        return date
-            + ", no strength workout recorded"
+        return AppLanguage.localized("\(date), no strength workout recorded")
     }
 
     @ViewBuilder
@@ -1502,7 +1517,7 @@ struct TrendsView: View {
                 .minimumScaleFactor(0.75)
                 .lineLimit(1)
 
-            Text(title)
+            Text(LocalizedStringKey(title))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
@@ -1545,11 +1560,11 @@ struct TrendsView: View {
             alignment: .leading,
             spacing: 3
         ) {
-            Text(title)
+            Text(LocalizedStringKey(title))
                 .font(.title3)
                 .fontWeight(.semibold)
 
-            Text(detail)
+            Text(LocalizedStringKey(detail))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -1606,7 +1621,7 @@ struct TrendsView: View {
         switch period {
         case .sevenDays:
             return date.formatted(
-                .dateTime.weekday(.narrow)
+                .dateTime.weekday(.narrow).locale(AppLanguage.currentLocale)
             )
 
         case .thirtyDays,
@@ -1614,7 +1629,7 @@ struct TrendsView: View {
             return date.formatted(
                 .dateTime
                     .month(.abbreviated)
-                    .day()
+                    .day().locale(AppLanguage.currentLocale)
             )
         }
     }
@@ -1699,7 +1714,7 @@ struct TrendsView: View {
                         )
                     )
                 )
-                + " min"
+                + " " + AppLanguage.text("min")
             )
             .font(.subheadline)
             .fontWeight(.semibold)
@@ -1722,18 +1737,15 @@ struct TrendsView: View {
             workout.startDate,
             inSameDayAs: AppRuntime.now
         ) {
-            return "Today · "
-                + workout.startDate.formatted(
-                    date: .omitted,
-                    time: .shortened
-                )
+            return AppLanguage.localized("Today · ")
+                + workout.startDate.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(AppLanguage.currentLocale))
         }
 
         return workout.startDate.formatted(
             .dateTime
                 .weekday(.abbreviated)
                 .day()
-                .month(.abbreviated)
+                .month(.abbreviated).locale(AppLanguage.currentLocale)
         )
     }
 
@@ -1786,7 +1798,7 @@ struct TrendsView: View {
             forRawValue:
                 workout.activityTypeRawValue
         )?.title
-        ?? "Workout"
+        ?? AppLanguage.text("Workout")
     }
     private func formattedOptional(
         _ value: Double?,
@@ -1800,6 +1812,6 @@ struct TrendsView: View {
         return formatted(
             value,
             digits: digits
-        ) + suffix
+        ) + AppLanguage.text(suffix)
     }
 }

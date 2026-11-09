@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct RiverStatusScene: View {
     let aerobicProgress: Double
@@ -46,8 +47,9 @@ struct RiverStatusScene: View {
     }
 
     private var targetsCovered: Bool {
-        normalizedAerobicProgress >= 1 &&
-        normalizedStrengthProgress >= 1
+        recordState == .current
+            && normalizedAerobicProgress >= 1
+            && normalizedStrengthProgress >= 1
     }
 
  
@@ -75,11 +77,16 @@ struct RiverStatusScene: View {
             return "pebble_stream_neutral"
         }
 
-        if normalizedStrengthProgress < 1 {
-            return "pebble_stream_strength"
+        if normalizedStrengthProgress >= 1 {
+            return "pebble_stream_walking"
         }
 
-        return "pebble_stream_walking"
+        if normalizedAerobicProgress >= 1,
+           UIImage(named: "pebble_stream_strength_remaining") != nil {
+            return "pebble_stream_strength_remaining"
+        }
+
+        return "pebble_stream_strength"
     }
 
     var body: some View {
@@ -113,7 +120,25 @@ struct RiverStatusScene: View {
                     x: width / 2,
                     y: waterY
                 )
+                let crossedCount = targetsCovered ? stonePositions.count : currentStoneIndex
+                let stonesWidth = width * 0.70
 
+                ForEach(0..<crossedCount, id: \.self) { index in
+                    let center = (30 + 74 * CGFloat(index)) / 356
+
+                    Ellipse()
+                        .fill(ActivityTheme.success.opacity(0.22))
+                        .overlay {
+                            Ellipse()
+                                .strokeBorder(ActivityTheme.success.opacity(0.35), lineWidth: 1)
+                        }
+                        .frame(width: stonesWidth * 0.19, height: stonesWidth * 0.035)
+                        .position(
+                            x: width * 0.42 + stonesWidth * (center - 0.5),
+                            y: waterY + 8 + stonesWidth * 0.041
+                        )
+                        .accessibilityHidden(true)
+                }
                 Image("river_stones")
                     .resizable()
                     .renderingMode(.original)
@@ -138,6 +163,18 @@ struct RiverStatusScene: View {
                     y: waterY
                 )
 
+                Image("finish_lantern")
+                    .resizable()
+                    .renderingMode(.original)
+                    .scaledToFit()
+                    .frame(height: shoreHeight * 0.46)
+                    .position(
+                        x: width - shoreWidth * (targetsCovered ? 0.47 : 0.24),
+                        y: waterY - shoreHeight * (targetsCovered ? 0.14 : 0.48)
+                    )
+                    .transition(.opacity)
+                    .accessibilityHidden(true)
+
                 if !targetsCovered {
                     Image(pebbleAssetName)
                         .resizable()
@@ -145,9 +182,7 @@ struct RiverStatusScene: View {
                         .scaledToFit()
                         .frame(width: width * 0.19)
                         .position(
-                            x:
-                                width *
-                                stonePositions[currentStoneIndex],
+                            x: width * stonePositions[currentStoneIndex],
                             y: height * 0.47
                         )
                         .transition(.opacity)
@@ -305,10 +340,11 @@ struct RiverStatusScene: View {
         Image(imageName)
             .resizable()
             .renderingMode(.original)
-            .scaledToFill()
+            .aspectRatio(contentMode: targetsCovered ? .fit : .fill)
             .frame(
                 width: width,
-                height: height
+                height: height,
+                alignment: targetsCovered ? .bottomTrailing : .center
             )
             .clipped()
     }

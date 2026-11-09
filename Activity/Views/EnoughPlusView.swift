@@ -145,8 +145,8 @@ struct EnoughPlusView: View {
 
     private func benefitRow(
         icon: String,
-        title: String,
-        detail: String
+        title: LocalizedStringKey,
+        detail: LocalizedStringKey
     ) -> some View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: icon)
@@ -206,10 +206,10 @@ struct EnoughPlusView: View {
 
     private func planButton(
         id: EnoughProductID,
-        title: String,
-        detail: String,
-        suffix: String,
-        badge: String? = nil
+        title: LocalizedStringKey,
+        detail: LocalizedStringKey,
+        suffix: LocalizedStringKey,
+        badge: LocalizedStringKey? = nil
     ) -> some View {
         let isSelected =
             selectedProductID == id
@@ -418,18 +418,18 @@ struct EnoughPlusView: View {
 
     private var purchaseButtonTitle: String {
         if purchases.isPurchasing {
-            return "Completing purchase…"
+            return AppLanguage.localized("Completing purchase…")
         }
 
         switch selectedProductID {
         case .yearly:
-            return "Continue with yearly"
+            return AppLanguage.localized("Continue with yearly")
 
         case .monthly:
-            return "Continue with monthly"
+            return AppLanguage.localized("Continue with monthly")
 
         case .lifetime:
-            return "Unlock lifetime"
+            return AppLanguage.localized("Unlock lifetime")
         }
     }
 
@@ -523,23 +523,23 @@ struct EnoughPlusView: View {
     private var renewalText: String {
         switch selectedProductID {
         case .yearly:
-            return """
+            return AppLanguage.localized("""
             Eligible new subscribers receive 7 days free, then \
             \(displayPrice(for: .yearly)) per year. Renews yearly \
             unless canceled at least 24 hours before renewal.
-            """
+            """)
 
         case .monthly:
-            return """
+            return AppLanguage.localized("""
             \(displayPrice(for: .monthly)) per month. Renews monthly \
             unless canceled at least 24 hours before renewal.
-            """
+            """)
 
         case .lifetime:
-            return """
+            return AppLanguage.localized("""
             \(displayPrice(for: .lifetime)) once. Lifetime access \
             does not renew.
-            """
+            """)
         }
     }
 }

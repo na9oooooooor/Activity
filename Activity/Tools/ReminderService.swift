@@ -481,7 +481,7 @@ final class ReminderService {
             UNMutableNotificationContent()
 
         content.title = "Enough"
-        content.body = plan.body
+        content.body = AppLanguage.text(plan.body)
         content.sound = .default
 
         content.threadIdentifier =

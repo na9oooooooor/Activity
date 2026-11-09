@@ -124,7 +124,7 @@ struct ActivityDaySettingsView: View {
 
         return timeZone.localizedName(
             for: .standard,
-            locale: .current
+            locale: AppLanguage.currentLocale
         ) ?? timeZoneIdentifier
     }
 
@@ -132,10 +132,10 @@ struct ActivityDaySettingsView: View {
         _ hour: Int
     ) -> String {
         if hour == 0 {
-            return "12:00 AM · Midnight"
+            return AppLanguage.localized("12:00 AM · Midnight")
         }
 
-        return "\(hour):00 AM"
+        return AppLanguage.localized("\(hour):00 AM")
     }
 
     @MainActor

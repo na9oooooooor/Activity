@@ -87,7 +87,7 @@ struct ActivityExplanationView: View {
         some View {
 
         Section("Activity Health") {
-            Text(assessment.status.rawValue)
+            Text(LocalizedStringKey(assessment.status.rawValue))
                 .font(.title2)
                 .fontWeight(.semibold)
 
@@ -215,7 +215,7 @@ struct ActivityExplanationView: View {
 
                 LabeledContent(
                     "Last counted activity",
-                    value: "None in the last 7 days"
+                    value: AppLanguage.localized("None in the last 7 days")
                 )
             }
 
@@ -262,7 +262,7 @@ struct ActivityExplanationView: View {
             )
 
             baselineRow(
-                "Stand Hours",
+                "Stand hours",
                 comparison:
                     input.comparison.standHours,
                 unit: "hours/day"
@@ -313,7 +313,7 @@ struct ActivityExplanationView: View {
 
                 LabeledContent(
                     "General adult reference",
-                    value: "150 min · 2 days"
+                    value: AppLanguage.localized("150 min · 2 days")
                 )
             }
 
@@ -343,7 +343,7 @@ struct ActivityExplanationView: View {
                 spacing: 3
             ) {
                 HStack {
-                    Text(title)
+                    Text(LocalizedStringKey(title))
 
                     Spacer()
 
@@ -362,7 +362,7 @@ struct ActivityExplanationView: View {
                         comparison.currentValue
                     )) vs usual \(formatted(
                         comparison.usualValue
-                    )) \(unit)
+                    )) \(AppLanguage.text(unit))
                     """
                 )
                 .font(.footnote)
@@ -393,7 +393,7 @@ struct ActivityExplanationView: View {
         date.formatted(
             .dateTime
                 .day()
-                .month(.abbreviated)
+                .month(.abbreviated).locale(AppLanguage.currentLocale)
         )
     }
 
@@ -402,13 +402,13 @@ struct ActivityExplanationView: View {
     ) -> String {
         switch days {
         case 0:
-            return "Today"
+            return AppLanguage.localized("Today")
 
         case 1:
-            return "Yesterday"
+            return AppLanguage.localized("Yesterday")
 
         default:
-            return "\(days) days ago"
+            return AppLanguage.localized("\(days) days ago")
         }
     }
     
@@ -416,11 +416,11 @@ struct ActivityExplanationView: View {
         _ percentage: Double?
     ) -> String {
         guard let percentage else {
-            return "No usual value"
+            return AppLanguage.localized("No usual value")
         }
 
         if abs(percentage) < 0.5 {
-            return "About usual"
+            return AppLanguage.localized("About usual")
         }
 
         let arrow =

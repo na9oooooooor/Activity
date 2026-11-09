@@ -4,7 +4,8 @@ import SwiftData
 struct ActivityTargetSettingsView: View {
     @Environment(\.modelContext)
     private var modelContext
-
+    @Environment(\.dismiss)
+    private var dismiss
     @State private var aerobicMinutes:
         Double = 150
 
@@ -91,19 +92,19 @@ struct ActivityTargetSettingsView: View {
                 LabeledContent(
                     "Aerobic",
                     value:
-                        "\(Int(aerobicMinutes)) min"
+                        AppLanguage.localized("\(Int(aerobicMinutes)) min")
                 )
             }
 
             Stepper(
                 value: $strengthDays,
-                in: 1...7,
+                in: 0...7,
                 step: 1
             ) {
                 LabeledContent(
                     "Strength",
                     value:
-                        "\(strengthDays) days"
+                        strengthDays == 0 ? AppLanguage.localized("Off") : AppLanguage.localized("\(strengthDays) days")
                 )
             }
         } header: {
@@ -124,12 +125,12 @@ struct ActivityTargetSettingsView: View {
         Section("General adult reference") {
             LabeledContent(
                 "Aerobic minimum",
-                value: "150 min"
+                value: AppLanguage.localized("150 min")
             )
 
             LabeledContent(
                 "Strength minimum",
-                value: "2 days"
+                value: AppLanguage.localized("2 days")
             )
 
             Text(
@@ -213,6 +214,7 @@ struct ActivityTargetSettingsView: View {
              recommendation without another HealthKit query.
              */
             onTargetsChanged()
+            dismiss()
         } catch {
             errorMessage =
                 error.localizedDescription

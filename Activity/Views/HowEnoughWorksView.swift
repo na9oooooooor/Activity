@@ -138,10 +138,14 @@ struct HowEnoughWorksView: View {
             Section("Targets") {
                 Text(
                     """
-                    General adult guidance starts at 150 \
-                    moderate-equivalent aerobic minutes and two \
-                    strength days. If you use personal targets, \
-                    your selected values are used instead.
+                    General adult guidance starts at 150 minutes \
+                    of moderate activity, 75 minutes of vigorous \
+                    activity, or an equivalent combination, plus \
+                    two strength days. Enough displays this as \
+                    150 moderate-equivalent minutes because each \
+                    vigorous minute counts twice. If you use \
+                    personal targets, your selected values are \
+                    used instead.
                     """
                 )
 
@@ -160,8 +164,8 @@ struct HowEnoughWorksView: View {
 
     private func explanationRow(
         systemImage: String,
-        title: String,
-        text: String
+        title: LocalizedStringKey,
+        text: LocalizedStringKey
     ) -> some View {
         HStack(
             alignment: .top,

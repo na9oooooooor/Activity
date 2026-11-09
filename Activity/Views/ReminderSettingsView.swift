@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import AVFAudio
 
 @MainActor
 struct ReminderSettingsView: View {
@@ -40,7 +41,25 @@ struct ReminderSettingsView: View {
         Double = 0
 
     @State private var isUpdating = false
+    @State private var soundPreview: AVAudioPlayer?
+    @State private var soundPreviewFailed = false
 
+    private func previewSound(_ name: String) {
+        soundPreview?.stop()
+        soundPreview = nil
+        soundPreviewFailed = false
+
+        guard let url = Bundle.main.url(forResource: name, withExtension: "wav"),
+              let player = try? AVAudioPlayer(contentsOf: url),
+              player.play()
+        else {
+            soundPreviewFailed = true
+            return
+        }
+
+        soundPreview = player
+    }
+    
     var body: some View {
         Form {
             Section {
@@ -120,6 +139,21 @@ struct ReminderSettingsView: View {
                 )
             }
             
+            Section("Workout sounds") {
+                Menu {
+                    Button("Workout added") { previewSound("workout_added") }
+                    Button("Strength logged") { previewSound("strength_logged") }
+                    Button("Targets met") { previewSound("targets_met") }
+                } label: {
+                    Label("Preview sounds", systemImage: "speaker.wave.2")
+                }
+
+                if soundPreviewFailed {
+                    Text("This sound couldn’t play.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
 
             if remindersEnabled {
                 scheduleSection
@@ -233,10 +267,7 @@ struct ReminderSettingsView: View {
             if let nextReminderDate {
                 LabeledContent {
                     Text(
-                        nextReminderDate.formatted(
-                            date: .abbreviated,
-                            time: .shortened
-                        )
+                        nextReminderDate.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(AppLanguage.currentLocale))
                     )
                 } label: {
                     Text("Next reminder")
@@ -256,7 +287,7 @@ struct ReminderSettingsView: View {
 
     private func reminderRule(
         icon: String,
-        text: String
+        text: LocalizedStringKey
     ) -> some View {
 
         Label {

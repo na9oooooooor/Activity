@@ -5,8 +5,8 @@ private enum TodayDashboardSheet:
     Identifiable {
 
     case today
-    case comparison
-
+    case targets
+    
     var id: String {
         rawValue
     }
@@ -22,6 +22,7 @@ struct TodayDashboardView: View {
     let onShowSettings: () -> Void
     let onShowPaywall: () -> Void
     let onRefresh: () async -> Void
+    @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize)
     private var dynamicTypeSize:
         DynamicTypeSize
@@ -91,17 +92,28 @@ struct TodayDashboardView: View {
                 )
                 
 
-                recommendationCard
+                if !targetsComplete { recommendationCard }
 
-                targetSection
-                    .activityCard()
-
+                Button {
+                    if hasPlusAccess {
+                        presentedSheet = .targets
+                    } else {
+                        onShowPaywall()
+                    }
+                } label: {
+                    targetSection
+                        .activityCard()
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if targetsComplete {
+                    recommendationCard
+                }
                 activityHealthHeader
 
                 activitySummaryCard
 
-                comparisonRow
-                    .activityCard()
+              
 
                 updateFooter
                     .padding(
@@ -133,10 +145,9 @@ struct TodayDashboardView: View {
                     recommendationReason:
                         recommendationReason
                 )
-            case .comparison:
-                PersonalComparisonSheet(
-                    input: input
-                )
+            case .targets:
+                targetBreakdown
+            
             }
         }
     }
@@ -158,7 +169,7 @@ struct TodayDashboardView: View {
             input.targets.strengthMinimumDays
 
         guard target > 0 else {
-            return 0
+            return 1
         }
 
         return Double(
@@ -215,89 +226,81 @@ struct TodayDashboardView: View {
         }
     }
     
+    private var targetsComplete: Bool {
+        input.snapshot.recordState == .current
+            && assessment.aerobicTargetMet
+            && assessment.strengthTargetMet
+    }
+    
     private var homeStatusTitle: String {
         switch input.snapshot.recordState {
         case .importing, .stale:
-            return "Updating your activity"
-
+            return AppLanguage.localized("Updating your activity")
         case .unavailable:
-            return "Connect Apple Health"
-
+            return AppLanguage.localized("Connect Apple Health")
         case .current:
             break
         }
 
-        if assessment.aerobicTargetMet &&
-            assessment.strengthTargetMet {
-
-            return "Your week is covered"
+        if assessment.aerobicTargetMet && assessment.strengthTargetMet {
+            return AppLanguage.localized("You’ve done enough.")
         }
 
         if assessment.aerobicTargetMet {
             if strengthDaysRemaining == 1 {
-                return """
-                One strength day would complete your week
-                """
+                return AppLanguage.localized("One strength day would complete your week")
             }
 
-            return """
-            \(strengthDaysRemaining) strength days would \
-            complete your week
-            """
+            return AppLanguage.localized("\(strengthDaysRemaining) strength days would complete your week")
         }
 
         if assessment.strengthTargetMet {
-            return """
-            \(aerobicMinutesRemaining) more aerobic minutes \
-            would complete your week
-            """
+            return AppLanguage.localized("\(aerobicMinutesRemaining) more aerobic minutes would complete your week")
         }
 
-        return "There’s room to build"
+        return AppLanguage.localized("There’s room to build")
     }
     
     private var homeStatusSubtitle: String {
         switch input.snapshot.recordState {
         case .importing:
-            return "Enough is reading your recent activity."
-
+            return AppLanguage.localized("Enough is reading your recent activity.")
         case .stale:
-            return "Refresh to update your rolling seven-day window."
-
+            return AppLanguage.localized("Refresh to update your rolling seven-day window.")
         case .unavailable:
-            return "Allow Health access to see your progress."
-
+            return AppLanguage.localized("Allow Health access to see your progress.")
         case .current:
             break
         }
 
-        if assessment.aerobicTargetMet &&
-            assessment.strengthTargetMet {
-
-            return """
-            Both targets are met. Anything more is optional.
-            """
+        if targetsComplete {
+            return input.targets.strengthMinimumDays == 0
+                ? AppLanguage.localized("Your aerobic target is covered.")
+                : AppLanguage.localized("Your aerobic and strength targets are reached.")
         }
 
+        if input.targets.strengthMinimumDays == 0 {
+            return AppLanguage.localized("\(aerobicMinutesRemaining) aerobic minutes remain.")
+        }
         if assessment.aerobicTargetMet {
-            return "Your aerobic target is covered."
+            return AppLanguage.localized("Your aerobic target is covered.")
         }
 
         if assessment.strengthTargetMet {
-            return "Your strength target is covered."
+            return AppLanguage.localized("Your strength target is covered.")
         }
 
-        let strengthText =
-            strengthDaysRemaining == 1
-            ? "1 strength day"
-            : "\(strengthDaysRemaining) strength days"
+        if strengthDaysRemaining == 1 {
+            return AppLanguage.localized("\(aerobicMinutesRemaining) aerobic minutes and 1 strength day remain.")
+        }
 
-        return """
-        \(aerobicMinutesRemaining) aerobic minutes and \
-        \(strengthText) remain.
-        """
+        return AppLanguage.localized("\(aerobicMinutesRemaining) aerobic minutes and \(strengthDaysRemaining) strength days remain.")
     }
     // MARK: - Page header
+
+    private var usesThaiTypography: Bool {
+        locale.language.languageCode?.identifier == "th"
+    }
 
     private var pageHeader: some View {
         HStack(
@@ -306,7 +309,7 @@ struct TodayDashboardView: View {
         ) {
             VStack(
                 alignment: .leading,
-                spacing: 1
+                spacing: usesThaiTypography ? 9 : 1
             ) {
                 Text(
                     input.windowEnd.formatted(
@@ -314,6 +317,7 @@ struct TodayDashboardView: View {
                             .weekday(.wide)
                             .day()
                             .month(.wide)
+                            .locale(locale)
                     )
                 )
                 .font(
@@ -330,8 +334,9 @@ struct TodayDashboardView: View {
                             weight: .bold
                         )
                     )
-                    .fontWidth(.condensed)
-                    .tracking(-0.5)
+                    .fontWidth(usesThaiTypography ? .standard : .condensed)
+                    .tracking(usesThaiTypography ? 0 : -0.5)
+                    .padding(.vertical, usesThaiTypography ? 3 : 0)
             }
             .accessibilityElement(
                 children: .combine
@@ -437,9 +442,17 @@ struct TodayDashboardView: View {
                 presentedSheet = .today
             } label: {
                 HStack(spacing: 12) {
-                    recommendationSymbol
+                    if targetsComplete {
+                        Image(systemName: "leaf")
+                            .foregroundStyle(ActivityTheme.success)
+                            .accessibilityHidden(true)
+                    } else {
+                        recommendationSymbol
+                    }
 
-                    Text(recommendationTitle)
+                    Text(targetsComplete
+                        ? AppLanguage.localized("Anything more is optional.")
+                        : recommendationTitle)
                         .font(.headline)
                         .foregroundStyle(
                             recommendationTint
@@ -458,7 +471,7 @@ struct TodayDashboardView: View {
             }
             .buttonStyle(.plain)
 
-            recommendationContent
+            if !targetsComplete { recommendationContent }
 
           
         }
@@ -618,8 +631,8 @@ struct TodayDashboardView: View {
             aerobicMinutesNeededAfterExpiry
 
         return minutes == 1
-            ? "1 moderate minute"
-            : "\(minutes) moderate minutes"
+            ? AppLanguage.localized("1 moderate minute")
+            : AppLanguage.localized("\(minutes) moderate minutes")
     }
     
     private var recommendationAction: String {
@@ -628,95 +641,139 @@ struct TodayDashboardView: View {
             .reason {
 
         case .targetsMet:
-            return """
+            return AppLanguage.localized("""
             You’ve done enough for your current targets.
-            """
+            """)
             
         case .aerobicCoverageExpiringSoon:
-            return """
+            return AppLanguage.localized("""
             About \(aerobicReplacementText) would keep your \
             rolling week covered.
-            """
+            """)
 
         case .strengthCoverageExpiringSoon:
-            return """
+            return AppLanguage.localized("""
             One strength session would keep your rolling \
             week covered.
-            """
+            """)
 
         case .bothTargetsExpiringSoon:
-            return """
+            return AppLanguage.localized("""
             One strength session and about \
             \(aerobicReplacementText) would keep your \
             rolling week covered.
-            """
+            """)
 
         case .aerobicGap:
-            return """
+            return AppLanguage.localized("""
             A 20–30 min brisk walk or aerobic session.
-            """
+            """)
 
         case .strengthGap:
-            return "20–30 min strength session"
+            return AppLanguage.localized("20–30 min strength session")
 
         case .smallRemainingGap:
-            return """
+            return AppLanguage.localized("""
             A short, comfortable activity session can \
             close the gap.
-            """
+            """)
 
         case .recentStrengthSession:
-            return """
+            return AppLanguage.localized("""
             Choose aerobic activity if you want to do \
             more today.
-            """
+            """)
 
         case .aerobicSessionAlreadyCompleted:
-            return """
+            return AppLanguage.localized("""
             You’ve already completed aerobic activity today.
-            """
+            """)
 
         case .lowMovement:
-            return """
+            return AppLanguage.localized("""
             A short walk or light movement would help today.
-            """
+            """)
 
         case .recoveryChoice:
-            return """
+            return AppLanguage.localized("""
             Recovery today. Light movement is enough.
-            """
+            """)
 
         case .unavailableRecords:
-            return """
+            return AppLanguage.localized("""
             Connect Apple Health to get today’s suggestion.
-            """
+            """)
 
         case .staleRecords:
-            return """
+            return AppLanguage.localized("""
             Refresh your activity before using today’s \
             suggestion.
-            """
+            """)
 
         case .importing:
-            return """
+            return AppLanguage.localized("""
             Your activity is being updated.
-            """
+            """)
 
         case .outsideGuidedScope:
-            return """
+            return AppLanguage.localized("""
             Today’s suggestion is unavailable for this profile.
-            """
+            """)
             
         case .movementBelowUsual:
-            return """
+            return AppLanguage.localized("""
             Your recent movement is lower than usual. A comfortable \
             walk would be enough today.
-            """
+            """)
         }
     }
 
     // MARK: - Targets
+    private var targetBreakdown: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    LabeledContent(
+                        "Moderate",
+                        value: "\(formatted(input.snapshot.moderateMinutes, digits: 1)) \(AppLanguage.text("min"))"
+                    )
 
+                    LabeledContent(
+                        "Vigorous",
+                        value: "\(formatted(input.snapshot.vigorousMinutes, digits: 1)) min"
+                    )
+
+                    LabeledContent(
+                        "Aerobic target",
+                        value: "\(formatted(input.snapshot.moderateEquivalentMinutes, digits: 0)) / \(formatted(input.targets.aerobicMinimumMinutes, digits: 0)) min"
+                    )
+                } header: {
+                    Text(activityWindowLabel)
+                } footer: {
+                    Text("Each vigorous minute counts as two minutes toward your aerobic target.")
+                }
+                if input.targets.strengthMinimumDays > 0 {
+                    Section {
+                        LabeledContent(
+                            "Strength days",
+                            value: "\(input.snapshot.strengthDays) / \(input.targets.strengthMinimumDays)"
+                        )
+                    } footer: {
+                        Text("Multiple strength workouts on the same day count as one strength day.")
+                    }}
+            }
+            .navigationTitle("7-Day Breakdown")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        presentedSheet = nil
+                    }
+                }
+            }
+        }
+    }
+    
     private var targetSection: some View {
         VStack(
             alignment: .leading,
@@ -736,6 +793,10 @@ struct TodayDashboardView: View {
                 Text(activityWindowLabel)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                Image(systemName: hasPlusAccess ? "chevron.right" : "lock")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             }
 
             HStack(
@@ -744,6 +805,7 @@ struct TodayDashboardView: View {
             ) {
                 targetMetric(
                     title: "Aerobic",
+                    metTitle: "Aerobic met",
                     value:
                         input.snapshot
                             .moderateEquivalentMinutes,
@@ -753,35 +815,27 @@ struct TodayDashboardView: View {
                     unit: "min"
                 )
 
-                Rectangle()
-                    .fill(
-                        ActivityTheme.divider
-                    )
-                    .frame(
-                        width: 0.75,
-                        height: 82
-                    )
+                if input.targets.strengthMinimumDays > 0 {
+                    Rectangle()
+                        .fill(ActivityTheme.divider)
+                        .frame(width: 0.75, height: 82)
 
-                targetMetric(
-                    title: "Strength",
-                    value:
-                        Double(
-                            input.snapshot
-                                .strengthDays
-                        ),
-                    target:
-                        Double(
-                            input.targets
-                                .strengthMinimumDays
-                        ),
-                    unit: "days"
-                )
+                    targetMetric(
+                        title: "Strength",
+                        metTitle: "Aerobic met",
+                        value: Double(input.snapshot.strengthDays),
+                        target: Double(input.targets.strengthMinimumDays),
+                        unit: "days"
+                    )
+                }
+                   
             }
         }
     }
 
     private func targetMetric(
         title: String,
+        metTitle: LocalizedStringKey,
         value: Double,
         target: Double,
         unit: String
@@ -810,25 +864,28 @@ struct TodayDashboardView: View {
                     / \(formatted(
                         target,
                         digits: 0
-                    )) \(unit)
+                    )) \(AppLanguage.text(unit))
                     """
                 )
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             }
 
-            ActivityProgressTrack(
-                value: value,
-                target: target,
-                tint:
-                    value >= target
-                    ? ActivityTheme.success
-                    : ActivityTheme.accent
-            )
+            if input.snapshot.recordState == .current && value >= target {
+                Label(metTitle, systemImage: "checkmark.circle.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(ActivityTheme.success)
+            } else {
+                ActivityProgressTrack(
+                    value: value,
+                    target: target,
+                    tint: ActivityTheme.accent
+                )
 
-            Text(title)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                Text(LocalizedStringKey(title))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
         }
         .frame(
             maxWidth: .infinity,
@@ -839,68 +896,28 @@ struct TodayDashboardView: View {
         )
         .accessibilityLabel(
             """
-            \(title), \(formatted(
+            \(AppLanguage.text(title)), \(formatted(
                 value,
                 digits: 0
             )) of \(formatted(
                 target,
                 digits: 0
-            )) \(unit), rolling seven-day target
+            )) \(AppLanguage.text(unit)), rolling seven-day target
             """
         )
     }
     
     private var activitySummaryCard: some View {
-        VStack(
-            alignment: .leading,
-            spacing: 16
-        ) {
-            SevenDayActivityStrip(
-                days: input.activityStripDays,
-                aerobicTargetMinutes:
-                    input.targets
-                        .aerobicMinimumMinutes,
-                status: assessment.status,
-                recordState:
-                    input.snapshot.recordState,
-                onTap: onShowExplanation
-            )
-
-            chartLegend
-        }
+        SevenDayWorkoutChart(
+            days: input.activityStripDays,
+            aerobicTargetMinutes: input.targets.aerobicMinimumMinutes,
+            timeZoneIdentifier: input.analysisTimeZoneIdentifier
+        )
+        .opacity(
+            input.snapshot.recordState == .stale
+                || input.snapshot.recordState == .importing ? 0.5 : 1
+        )
         .activityCard()
-    }
-
-    private var chartLegend: some View {
-        HStack(spacing: 20) {
-            Label {
-                Text("Daily reference")
-            } icon: {
-                Capsule()
-                    .fill(
-                        ActivityTheme.accent
-                            .opacity(0.35)
-                    )
-                    .frame(
-                        width: 22,
-                        height: 2
-                    )
-            }
-
-            Label {
-                Text("Strength day")
-            } icon: {
-                Image(
-                    systemName: "dumbbell.fill"
-                )
-                .font(.caption2)
-                .foregroundStyle(
-                    ActivityTheme.accent
-                )
-            }
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
     }
     
     // MARK: - Activity Health
@@ -947,127 +964,19 @@ struct TodayDashboardView: View {
 
         
             }
-
-            Text(healthSummary)
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .fixedSize(
-                    horizontal: false,
-                    vertical: true
-                )
-        }
-    }
-
-    // MARK: - Personal comparison
-
-    private var comparisonRow: some View {
-        Button {
-            if hasPlusAccess {
-                presentedSheet = .comparison
-            } else {
-                onShowPaywall()
-            }
-        } label: {
-            VStack(
-                alignment: .leading,
-                spacing: 10
-            ) {
-                HStack {
-                    ActivitySectionLabel(
-                        title: "Compared with you"
-                    )
-
-                    Spacer()
-
-                    if !hasPlusAccess {
-                        Text("PLUS")
-                            .font(
-                                .caption2.weight(.bold)
-                            )
-                            .foregroundStyle(
-                                ActivityTheme.accent
-                            )
-                            .padding(
-                                .horizontal,
-                                7
-                            )
-                            .padding(
-                                .vertical,
-                                3
-                            )
-                            .background(
-                                ActivityTheme.accent
-                                    .opacity(0.12),
-                                in: Capsule()
-                            )
-                    }
-                }
-
-                HStack(
-                    alignment: .center,
-                    spacing: 12
-                ) {
-                    VStack(
-                        alignment: .leading,
-                        spacing: 4
-                    ) {
-                        Text(
-                            hasPlusAccess
-                            ? comparisonSummary
-                            : "See your personal activity pattern"
-                        )
-                        .font(.title3)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(.primary)
-                        .fixedSize(
-                            horizontal: false,
-                            vertical: true
-                        )
-
-                        if hasPlusAccess {
-                            if let detail =
-                                comparisonDetail {
-
-                                Text(detail)
-                                    .font(.subheadline)
-                                    .foregroundStyle(
-                                        .secondary
-                                    )
-                            }
-                        } else {
-                            Text(
-                                """
-                                Compare your recent 30-day average with \
-                                the previous 60 days.
-                                """
-                            )
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        }
-                    }
-
-                    Spacer(minLength: 12)
-
-                    Image(
-                        systemName:
-                            hasPlusAccess
-                            ? "chevron.right"
-                            : "lock.fill"
-                    )
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
+            if !targetsComplete {
+                Text(healthSummary)
+                    .font(.body)
                     .foregroundStyle(.secondary)
-                }
+                    .fixedSize(
+                        horizontal: false,
+                        vertical: true
+                    )
             }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityHint(
-            hasPlusAccess
-            ? "Opens your personal baseline details"
-            : "Opens Enough Plus"
-        )
     }
+
+    
 
     // MARK: - Footer
 
@@ -1077,8 +986,7 @@ struct TodayDashboardView: View {
                 Text(
                     """
                     Updated \(input.windowEnd.formatted(
-                        date: .omitted,
-                        time: .shortened
+                        Date.FormatStyle(date: .omitted, time: .shortened).locale(locale)
                     ))
                     """
                 )
@@ -1102,11 +1010,9 @@ struct TodayDashboardView: View {
     // MARK: - Display values
 
     private var recommendationTitle: String {
-        assessment
-            .recommendation
-            .outcome?
-            .rawValue
-        ?? "Recommendation unavailable"
+        AppLanguage.text(
+            assessment.recommendation.outcome?.rawValue ?? "Recommendation unavailable"
+        )
     }
 
     
@@ -1142,128 +1048,77 @@ struct TodayDashboardView: View {
     }
 
     private var healthSummary: String {
-        if assessment.aerobicTargetMet
-            && assessment.strengthTargetMet {
+        if input.targets.strengthMinimumDays == 0 {
+            return assessment.aerobicTargetMet
+                ? AppLanguage.localized("Your aerobic target is covered.")
+                : AppLanguage.localized("\(aerobicMinutesRemaining) aerobic minutes remain.")
+        }
 
-            return """
-            Your aerobic and strength targets are reached.
-            """
+        if assessment.aerobicTargetMet && assessment.strengthTargetMet {
+            return AppLanguage.localized("Your aerobic and strength targets are reached.")
         }
 
         if assessment.aerobicTargetMet {
-            return """
-            Aerobic target reached. Strength remains below \
-            your current target.
-            """
+            return AppLanguage.localized("Aerobic target reached. Strength remains below your current target.")
         }
 
         if assessment.strengthTargetMet {
-            return """
-            Strength target reached. Aerobic activity \
-            remains below your current target.
-            """
+            return AppLanguage.localized("Strength target reached. Aerobic activity remains below your current target.")
         }
 
-        return """
-        Aerobic activity and strength frequency remain \
-        below your current targets.
-        """
+        return AppLanguage.localized("Aerobic activity and strength frequency remain below your current targets.")
     }
 
-    private var comparisonSummary: String {
-        guard let aerobic =
-            input.comparison.aerobic
-        else {
-            return "Building your baseline"
-        }
-
-        guard let percentChange =
-            aerobic.percentChange
-        else {
-            return "Around your usual aerobic activity"
-        }
-
-        let amount = abs(percentChange)
-            .formatted(
-                .number.precision(
-                    .fractionLength(0)
-                )
-            )
-
-        if abs(percentChange) < 0.5 {
-            return "Around your usual aerobic activity"
-        }
-
-        if percentChange > 0 {
-            return """
-            Aerobic activity is \(amount)% above your usual
-            """
-        }
-
-        return """
-        Aerobic activity is \(amount)% below your usual
-        """
-    }
-
-    private var comparisonDetail: String? {
-        guard let aerobic =
-            input.comparison.aerobic
-        else {
-            return nil
-        }
-
-        let current = formatted(
-            aerobic.currentValue,
-            digits: 0
-        )
-
-        let usual = formatted(
-            aerobic.usualValue,
-            digits: 0
-        )
-
-        return "\(current) vs usual \(usual) min/week"
-    }
+    
     
     private var activityWindowLabel: String {
-        let calendar = Calendar.current
-
-        let startComponents =
-            calendar.dateComponents(
-                [.year, .month],
-                from: input.windowStart
-            )
-
-        let endComponents =
-            calendar.dateComponents(
-                [.year, .month],
-                from: input.windowEnd
-            )
-
-        let start =
-            input.windowStart.formatted(
-                .dateTime
-                    .month(.abbreviated)
-                    .day()
-            )
-
-        if startComponents == endComponents {
-            let endDay =
-                input.windowEnd.formatted(
-                    .dateTime.day()
-                )
-
-            return "\(start)–\(endDay)"
+        guard
+            let firstDay = input.activityStripDays.first,
+            let lastDay = input.activityStripDays.last
+        else {
+            return "—"
         }
 
-        let end =
-            input.windowEnd.formatted(
-                .dateTime
-                    .month(.abbreviated)
-                    .day()
+        let timeZone =
+            TimeZone(
+                identifier:
+                    input.analysisTimeZoneIdentifier
+            ) ?? .current
+
+        var calendar =
+            Calendar(identifier: .gregorian)
+
+        calendar.timeZone = timeZone
+
+        let sameYear =
+            calendar.component(
+                .year,
+                from: firstDay.dayStart
+            ) == calendar.component(
+                .year,
+                from: lastDay.dayStart
             )
 
-        return "\(start)–\(end)"
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.calendar = calendar
+        formatter.timeZone = timeZone
+
+        formatter.setLocalizedDateFormatFromTemplate(
+            sameYear ? "MMMd" : "yMMMd"
+        )
+
+        let start =
+            formatter.string(
+                from: firstDay.dayStart
+            )
+
+        let end =
+            formatter.string(
+                from: lastDay.dayStart
+            )
+
+        return start + " – " + end
     }
 
     private var recommendationTint: Color {
@@ -1303,11 +1158,11 @@ struct TodayDashboardView: View {
         _ percentage: Double?
     ) -> String {
         guard let percentage else {
-            return "Usual"
+            return AppLanguage.localized("Usual")
         }
 
         if abs(percentage) < 0.5 {
-            return "Usual"
+            return AppLanguage.localized("Usual")
         }
 
         let arrow =
@@ -1413,17 +1268,15 @@ private struct TodayDecisionSheet: View {
     }
 
     private var recommendationTitle: String {
-        assessment
-            .recommendation
-            .outcome?
-            .rawValue
-        ?? "Recommendation unavailable"
+        AppLanguage.text(
+            assessment.recommendation.outcome?.rawValue ?? "Recommendation unavailable"
+        )
     }
 }
 
 // MARK: - Comparison details
 
-private struct PersonalComparisonSheet: View {
+ struct PersonalComparisonSheet: View {
     let input: DashboardInput
 
     @Environment(\.dismiss)
@@ -1568,7 +1421,7 @@ private struct PersonalComparisonSheet: View {
                     )) vs usual \(formatted(
                         comparison.usualValue,
                         digits: digits
-                    )) \(unit)
+                    )) \(AppLanguage.text(unit))
                     """
                 )
                 .font(.subheadline)
@@ -1602,11 +1455,11 @@ private struct PersonalComparisonSheet: View {
         _ percentage: Double?
     ) -> String {
         guard let percentage else {
-            return "Usual"
+            return AppLanguage.localized("Usual")
         }
 
         if abs(percentage) < 0.5 {
-            return "Usual"
+            return AppLanguage.localized("Usual")
         }
 
         let arrow =

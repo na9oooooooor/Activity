@@ -36,13 +36,14 @@ final class StoredWorkout {
 
     var moderateMinutes: Double?
     var vigorousMinutes: Double?
-
+    var intensityTimelineData: Data? = nil
     /*
      Examples:
      "physicalEffort"
      "userReviewed"
      "unknown"
      */
+    var hiddenFromEnough: Bool? = nil
     var intensitySourceRawValue: String
 
     init(
@@ -396,7 +397,7 @@ final class AppSettings {
 
         self.strengthTargetDays = min(
             7,
-            max(1, strengthTargetDays)
+            max(0, strengthTargetDays)
         )
 
         self.usesCustomActivityTargets =

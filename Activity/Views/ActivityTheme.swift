@@ -199,7 +199,8 @@ struct ActivitySectionLabel: View {
     let title: String
 
     var body: some View {
-        Text(title.uppercased())
+        Text(LocalizedStringKey(title))
+            .textCase(.uppercase)
             .font(
                 ActivityTheme.cardTitleFont
             )

@@ -14,6 +14,7 @@ struct WorkoutDetailView: View {
 
     @State private var showingDeleteConfirmation = false
     @State private var showingIntensityEditor = false
+    @State private var isRestoringIntensity = false
     @State private var isDeleting = false
 
     @State private var errorMessage = ""
@@ -22,7 +23,7 @@ struct WorkoutDetailView: View {
     private var title: String {
         WorkoutTypeCatalog.definition(
             forRawValue: workout.activityTypeRawValue
-        )?.title ?? "Workout"
+        )?.title ?? AppLanguage.text("Workout")
     }
 
     private var wasCreatedByThisApp: Bool {
@@ -43,145 +44,261 @@ struct WorkoutDetailView: View {
     private var intensitySourceText: String {
         switch workout.intensitySourceRawValue {
         case "userReviewed":
-            return "Adjusted by you"
+            return AppLanguage.localized("Adjusted by you.")
+        case "heartRateReserve":
+            return AppLanguage.localized("Estimated using heart rate and movement.")
         case "physicalEffort":
-            return "Detected from Apple Watch effort"
+            return AppLanguage.localized("Detected from Apple Watch effort.")
         case "averageMETs":
-            return "Detected from workout intensity"
+            return AppLanguage.localized("Detected from workout intensity.")
         case "workoutDurationConservative":
-            return "Moderate fallback"
+            return AppLanguage.localized("Moderate fallback.")
         case "manualEntry":
-            return "Selected when added"
+            return AppLanguage.localized("Selected when added.")
         default:
-            return "Estimated automatically"
+            return AppLanguage.localized("Estimated automatically.")
         }
     }
 
     private var moderateEquivalentMinutes: Double {
         (workout.moderateMinutes ?? 0) + (2 * (workout.vigorousMinutes ?? 0))
     }
+    
+    private var notCountedMinutes:
+        Double {
+
+        let qualifyingMinutes =
+            (workout.moderateMinutes ?? 0)
+            + (workout.vigorousMinutes ?? 0)
+
+        return max(
+            0,
+            workout.durationMinutes
+                - qualifyingMinutes
+        )
+    }
+
+    private var workoutHeader: some View {
+        HStack(spacing: 14) {
+            Image(systemName: workout.workoutRole.includesAerobic
+                  ? "figure.run" : "dumbbell")
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(ActivityTheme.accent)
+                .frame(width: 52, height: 52)
+                .background(
+                    ActivityTheme.accent.opacity(0.12),
+                    in: RoundedRectangle(cornerRadius: 16)
+                )
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.largeTitle.bold())
+                    .fontWidth(.condensed)
+
+                Text("\(workout.startDate.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(AppLanguage.currentLocale))) · \(workout.startDate.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(AppLanguage.currentLocale))) · \(formatted(workout.durationMinutes)) min")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var aerobicCreditCard: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                ActivitySectionLabel(title: AppLanguage.localized("Counts toward aerobic"))
+                Spacer()
+                Text("of \(formatted(workout.durationMinutes)) min")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(formatted(moderateEquivalentMinutes))
+                    .font(ActivityTheme.heroFont)
+                    .fontWidth(.condensed)
+                    .monospacedDigit()
+
+                Text("moderate-equivalent min")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+
+            aerobicDurationBar
+
+            VStack(spacing: 10) {
+                creditRow("Vigorous", minutes: workout.vigorousMinutes ?? 0,
+                          color: ActivityTheme.caution, multiplier: "×2")
+                ActivityDivider()
+                creditRow("Moderate", minutes: workout.moderateMinutes ?? 0,
+                          color: ActivityTheme.accent)
+                ActivityDivider()
+                creditRow("Not counted", minutes: notCountedMinutes,
+                          color: ActivityTheme.divider)
+            }
+
+            Button {
+                showingIntensityEditor = true
+            } label: {
+                HStack {
+                    Text("Intensity")
+                    Spacer()
+                    Text(currentIntensity.title)
+                        .foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(14)
+                .background(
+                    ActivityTheme.elevatedSurface,
+                    in: RoundedRectangle(cornerRadius: 12)
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(isRestoringIntensity)
+
+            if workout.intensitySourceRawValue == "userReviewed",
+               workout.workoutRoleSource != .manualEntry {
+                Button(isRestoringIntensity ? "Restoring…" : "Use Automatic Detection") {
+                    Task { await restoreAutomaticIntensity() }
+                }
+                .font(.subheadline.weight(.semibold))
+                .disabled(isRestoringIntensity)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(intensitySourceText)
+                    .fontWeight(.semibold)
+
+                Text("Light, resting, or unavailable periods don’t count. Vigorous minutes count twice.")
+                    .foregroundStyle(.secondary)
+            }
+            .font(.footnote)
+        }
+        .activityCard()
+    }
+
+    private var aerobicDurationBar: some View {
+        let vigorous = workout.vigorousMinutes ?? 0
+        let moderate = workout.moderateMinutes ?? 0
+        let total = max(1, vigorous + moderate + notCountedMinutes)
+
+        return GeometryReader { geometry in
+            HStack(spacing: 0) {
+                ActivityTheme.caution
+                    .frame(width: geometry.size.width * CGFloat(vigorous / total))
+                ActivityTheme.accent
+                    .frame(width: geometry.size.width * CGFloat(moderate / total))
+            }
+        }
+        .frame(height: 10)
+        .background(ActivityTheme.elevatedSurface)
+        .clipShape(Capsule())
+        .accessibilityHidden(true)
+    }
+
+    private func creditRow(
+        _ title: LocalizedStringKey,
+        minutes: Double,
+        color: Color,
+        multiplier: String? = nil
+    ) -> some View {
+        HStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: 3)
+                .fill(color)
+                .frame(width: 10, height: 10)
+                .accessibilityHidden(true)
+
+            Text(title)
+            Spacer()
+
+            if let multiplier {
+                Text(multiplier)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            Text("\(formatted(minutes)) min")
+                .fontWeight(.semibold)
+                .monospacedDigit()
+        }
+    }
 
     var body: some View {
-        Form {
-            Section("Workout") {
-                LabeledContent("Type", value: title)
-
-                LabeledContent(
-                    "Date",
-                    value: workout.startDate.formatted(date: .long, time: .omitted)
-                )
-
-                LabeledContent(
-                    "Started",
-                    value: workout.startDate.formatted(date: .omitted, time: .shortened)
-                )
-
-                LabeledContent(
-                    "Duration",
-                    value: "\(formatted(workout.durationMinutes)) min"
-                )
-            }
-
-            Section {
-                LabeledContent("Classification", value: workout.workoutRole.title)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                workoutHeader
 
                 if workout.workoutRole.includesAerobic {
-                    Button {
-                        showingIntensityEditor = true
-                    } label: {
-                        HStack {
-                            Text("Intensity")
-                                .foregroundStyle(.primary)
+                    aerobicCreditCard
+                }
 
-                            Spacer()
+                VStack(spacing: 14) {
+                    LabeledContent("Classification", value: workout.workoutRole.title)
+                    ActivityDivider()
+                    LabeledContent("Strength day") {
+                        Text(workout.countsTowardStrength ? "Yes" : "No")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(ActivityTheme.elevatedSurface, in: Capsule())
+                    }
+                }
+                .activityCard()
 
-                            Text(currentIntensity.title)
+                if workout.workoutRole.includesAerobic,
+                   let data = workout.intensityTimelineData,
+                   let segments = try? JSONDecoder().decode(
+                       [WorkoutIntensitySegment].self, from: data
+                   ),
+                   !segments.isEmpty {
+                    VStack(alignment: .leading, spacing: 14) {
+                        ActivitySectionLabel(title: AppLanguage.localized("Detected intensity"))
+
+                        WorkoutIntensityTimelineView(
+                            segments: segments,
+                            elapsedMinutes: workout.endDate.timeIntervalSince(workout.startDate) / 60
+                        )
+
+                        Text("Gaps show pauses or periods without enough data.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+
+                        if workout.intensitySourceRawValue == "userReviewed" {
+                            Text("Your adjustment sets the credited minutes above.")
+                                .font(.footnote)
                                 .foregroundStyle(.secondary)
-
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.tertiary)
                         }
                     }
-                    .buttonStyle(.plain)
-
-                    LabeledContent(
-                        "Moderate",
-                        value: "\(formatted(workout.moderateMinutes ?? 0)) min"
-                    )
-
-                    LabeledContent(
-                        "Vigorous",
-                        value: "\(formatted(workout.vigorousMinutes ?? 0)) min"
-                    )
-
-                    LabeledContent(
-                        "Moderate-equivalent",
-                        value: "\(formatted(moderateEquivalentMinutes)) min"
-                    )
+                    .activityCard()
                 }
 
-                LabeledContent(
-                    "Strength day",
-                    value: workout.countsTowardStrength ? "Yes" : "No"
-                )
-            } header: {
-                Text("Activity Health")
-            } footer: {
-                if workout.workoutRole.includesAerobic {
-                    Text(intensitySourceText + ". Vigorous minutes count twice toward your aerobic target.")
-                }
-            }
-
-            Section("Source") {
                 LabeledContent(
                     "Recorded by",
                     value: wasCreatedByThisApp ? "Enough" : workout.sourceName
                 )
+                .activityCard()
 
-                if wasCreatedByThisApp {
-                    Text(
-                        """
-                        This workout was added through Enough and is also stored in Apple Health.
-                        """
-                    )
+                Text(wasCreatedByThisApp
+                     ? "This workout was added through Enough and is also stored in Apple Health."
+                     : "This workout is managed by \(workout.sourceName). You can remove it from that app or from Apple Health.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                } else {
-                    Text(
-                        """
-                        This workout is managed by \(workout.sourceName). You can remove it from that app or from Apple Health.
-                        """
-                    )
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                }
-            }
+                    .padding(.horizontal, ActivityTheme.cardPadding)
 
-            if wasCreatedByThisApp {
-                Section {
-                    Button(role: .destructive) {
-                        showingDeleteConfirmation = true
-                    } label: {
-                        if isDeleting {
-                            HStack {
-                                ProgressView()
-                                Text("Deleting Workout…")
-                            }
-                        } else {
-                            Text("Delete Workout")
-                        }
-                    }
-                    .disabled(isDeleting)
-                } footer: {
-                    Text(
-                        """
-                        This removes the workout from Enough and Apple Health.
-                        """
-                    )
+                Button(
+                    wasCreatedByThisApp ? "Delete Workout" : "Remove from Enough",
+                    role: .destructive
+                ) {
+                    showingDeleteConfirmation = true
                 }
+                .disabled(isDeleting || isRestoringIntensity)
             }
+            .padding(ActivityTheme.pagePadding)
         }
+        .background(ActivityTheme.background.ignoresSafeArea())
+        .toolbar(.visible, for: .navigationBar)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showingIntensityEditor) {
@@ -194,26 +311,24 @@ struct WorkoutDetailView: View {
             }
         }
         .confirmationDialog(
-            "Delete this workout?",
+            wasCreatedByThisApp ? "Delete this workout?" : "Remove from Enough?",
             isPresented: $showingDeleteConfirmation,
             titleVisibility: .visible
         ) {
             Button(
-                "Delete from Enough and Health",
+                wasCreatedByThisApp ? "Delete from Enough and Health" : "Remove from Enough",
                 role: .destructive
             ) {
                 Task { await deleteWorkout() }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(
-                """
-                The workout will no longer count toward your activity results.
-                """
-            )
+            Text(wasCreatedByThisApp
+                 ? "This removes the workout from Enough and Apple Health."
+                 : "This removes the workout from Enough’s history and totals. It stays in Apple Health.")
         }
         .alert(
-            "Couldn’t Delete Workout",
+            "Couldn’t Update Workout",
             isPresented: $showingError
         ) {
             Button("OK", role: .cancel) {}
@@ -229,10 +344,16 @@ struct WorkoutDetailView: View {
         defer { isDeleting = false }
 
         do {
-            try await healthKit.deleteManualWorkout(healthKitUUID: workout.healthKitUUID)
-
             let repository = ActivityRepository(modelContext: modelContext)
-            try repository.deleteStoredWorkout(workout)
+
+            if wasCreatedByThisApp {
+                try await healthKit.deleteManualWorkout(
+                    healthKitUUID: workout.healthKitUUID
+                )
+                try repository.deleteStoredWorkout(workout)
+            } else {
+                try repository.hideWorkoutFromEnough(workout)
+            }
 
             onDeleted()
             dismiss()
@@ -242,6 +363,37 @@ struct WorkoutDetailView: View {
         }
     }
 
+    private func restoreAutomaticIntensity() async {
+        guard !isRestoringIntensity else { return }
+        isRestoringIntensity = true
+        defer { isRestoringIntensity = false }
+
+        do {
+            guard let incoming = try await healthKit.fetchWorkout(
+                healthKitUUID: workout.healthKitUUID
+            ) else {
+                errorMessage = AppLanguage.localized("This workout couldn’t be read from Apple Health.")
+                showingError = true
+                return
+            }
+
+            let repository = ActivityRepository(modelContext: modelContext)
+            guard try repository.restoreAutomaticIntensity(
+                for: workout,
+                using: incoming
+            ) else {
+                errorMessage = AppLanguage.localized("Automatic intensity is unavailable for this workout.")
+                showingError = true
+                return
+            }
+
+            onDeleted()
+        } catch {
+            errorMessage = error.localizedDescription
+            showingError = true
+        }
+    }
+    
     private func saveIntensity(
         _ intensity: WorkoutIntensityChoice,
         vigorousMinutes: Double
@@ -310,14 +462,14 @@ struct WorkoutDetailView: View {
 
                             LabeledContent(
                                 "Vigorous",
-                                value: "\(formatted(vigorousMinutes)) min"
+                                value: AppLanguage.localized("\(formatted(vigorousMinutes)) min")
                             )
 
                             // Use a single-line string to avoid multiline interpolation issues
                             let moderate = max(0, durationMinutes - vigorousMinutes)
                             LabeledContent(
                                 "Moderate",
-                                value: "\(formatted(moderate)) min"
+                                value: AppLanguage.localized("\(formatted(moderate)) min")
                             )
                         }
                     }

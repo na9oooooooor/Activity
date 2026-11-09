@@ -38,7 +38,7 @@ private enum PurchaseError:
     var errorDescription: String? {
         switch self {
         case .failedVerification:
-            return "The App Store could not verify this purchase."
+            return AppLanguage.localized("The App Store could not verify this purchase.")
         }
     }
 }

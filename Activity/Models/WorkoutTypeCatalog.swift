@@ -3,14 +3,16 @@ import HealthKit
 
 struct WorkoutTypeDefinition: Identifiable {
     let activityType: HKWorkoutActivityType
-    let title: String
+    private let sourceTitle: String
+
+    var title: String { AppLanguage.text(sourceTitle) }
 
     init(
         _ activityType: HKWorkoutActivityType,
         _ title: String
     ) {
         self.activityType = activityType
-        self.title = title
+        self.sourceTitle = title
     }
 
     var id: Int {

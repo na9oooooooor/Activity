@@ -115,7 +115,7 @@ struct ManualWorkoutEntryView: View {
                     value:
                         selectedDefinition?
                             .title
-                        ?? "Choose"
+                    ?? AppLanguage.localized("Choose")
                 )
             }
 
@@ -137,7 +137,7 @@ struct ManualWorkoutEntryView: View {
                 LabeledContent(
                     "Duration",
                     value:
-                        "\(durationMinutes) min"
+                        AppLanguage.localized("\(durationMinutes) min")
                 )
             }
         }
@@ -187,14 +187,14 @@ struct ManualWorkoutEntryView: View {
                         LabeledContent(
                             "Vigorous portion",
                             value:
-                                "\(vigorousMinutes) min"
+                                AppLanguage.localized("\(vigorousMinutes) min")
                         )
                     }
 
                     LabeledContent(
                         "Moderate portion",
                         value:
-                            "\(durationMinutes - vigorousMinutes) min"
+                            AppLanguage.localized("\(durationMinutes - vigorousMinutes) min")
                     )
                 }
             }

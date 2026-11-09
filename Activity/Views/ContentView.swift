@@ -1,7 +1,7 @@
 import SwiftUI
 import SwiftData
 import StoreKit
-
+import UIKit
 
 private enum AppTab: Hashable {
     case today
@@ -10,11 +10,13 @@ private enum AppTab: Hashable {
 
 
 struct ContentView: View {
-    @State private var healthKit = HealthKitService()
-    @State private var dashboard = DashboardController()
+    @State private var healthKit = WorkoutBackgroundDelegate.healthKit
+    @State private var dashboard = WorkoutBackgroundDelegate.dashboard
     @State private var showingExplanation = false
     @State private var selectedTab: AppTab = .today
     @State private var showingSettings = false
+    @State private var supportEmailCopied = false
+    private let supportEmail = "alali.nasx@gmail.com"
     @State private var showingSettingsPaywall = false
     @State private var purchases = PurchaseManager()
     @State private var showingTodayPaywall = false
@@ -30,6 +32,7 @@ struct ContentView: View {
     @Environment(\.requestReview) private var requestReview
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.locale) private var locale
     private var onboardingPresented: Binding<Bool> {
 
         Binding(
@@ -47,7 +50,7 @@ struct ContentView: View {
             todayTab
                 .tabItem {
                     Label(
-                        "Today",
+                        AppLanguage.localized("Today", locale: locale),
                         systemImage: "circle"
                     )
                 }
@@ -57,6 +60,7 @@ struct ContentView: View {
                 TrendsView(
                     purchases: purchases,
                     healthKit: healthKit,
+                    dashboardInput: dashboard.input,
                     onWorkoutsChanged: {
                         dashboard.loadStoredData(
                             modelContext:
@@ -74,7 +78,7 @@ struct ContentView: View {
             )
             .tabItem {
                 Label(
-                    "Trends",
+                    AppLanguage.localized("Trends", locale: locale),
                     systemImage:
                         "chart.bar.xaxis"
                 )
@@ -231,7 +235,17 @@ struct ContentView: View {
             isPresented:
                 $showingSettings
         ) {
+            let selectedScheme = AppAppearance(
+                rawValue: appearanceRawValue
+            )?.colorScheme
+
+            let screenshotScheme: ColorScheme =
+                AppRuntime.screenshotUsesDarkMode ? .dark : .light
+
             settingsSheet
+                .preferredColorScheme(
+                    AppRuntime.isScreenshotMode ? screenshotScheme : selectedScheme
+                )
         }
     }
 
@@ -354,7 +368,7 @@ struct ContentView: View {
         assessment: ActivityAssessment
     ) -> some View {
         Section{
-            Text(assessment.status.rawValue)
+            Text(LocalizedStringKey(assessment.status.rawValue))
                 .font(.title2)
                 .fontWeight(.semibold)
 
@@ -503,7 +517,7 @@ struct ContentView: View {
             )
 
             comparisonRow(
-                title: "Stand Hours",
+                title: "Stand hours",
                 comparison:
                     comparison.standHours,
                 unit: "hours/day",
@@ -535,7 +549,7 @@ struct ContentView: View {
                 spacing: 4
             ) {
                 HStack {
-                    Text(title)
+                    Text(LocalizedStringKey(title))
 
                     Spacer()
 
@@ -558,7 +572,7 @@ struct ContentView: View {
                         comparison.usualValue,
                         decimalPlaces:
                             decimalPlaces
-                    )) \(unit)
+                    )) \(AppLanguage.text(unit))
                     """
                 )
                 .font(.footnote)
@@ -703,22 +717,22 @@ struct ContentView: View {
         if purchases.purchasedProductIDs.contains(
             EnoughProductID.lifetime.rawValue
         ) {
-            return "Lifetime"
+            return AppLanguage.localized("Lifetime", locale: locale)
         }
 
         if purchases.purchasedProductIDs.contains(
             EnoughProductID.yearly.rawValue
         ) {
-            return "Yearly"
+            return AppLanguage.localized("Yearly", locale: locale)
         }
 
         if purchases.purchasedProductIDs.contains(
             EnoughProductID.monthly.rawValue
         ) {
-            return "Monthly"
+            return AppLanguage.localized("Monthly", locale: locale)
         }
 
-        return "Active"
+        return AppLanguage.localized("Active", locale: locale)
     }
 
     private var hasRenewingPlusSubscription:
@@ -732,54 +746,8 @@ struct ContentView: View {
         )
     }
     private func startWorkoutObservation() {
-        guard healthKit.accessState
-            == .requestFinished
-        else {
-            return
-        }
-
-        healthKit.startObservingWorkoutChanges {
-            await processObservedWorkoutChange()
-        }
-    }
-
-    private func processObservedWorkoutChange()
-        async {
-
-        guard healthKit.accessState
-            == .requestFinished
-        else {
-            return
-        }
-
-        do {
-            let repository =
-                ActivityRepository(
-                    modelContext:
-                        modelContext
-                )
-
-            let result =
-                try await healthKit
-                    .importHealthData(
-                        using: repository
-                    )
-
-            dashboard.loadStoredData(
-                modelContext:
-                    modelContext
-            )
-
-            await updateSmartReminder()
-
-            await WorkoutNotificationService()
-                .notifyAboutNewWorkouts(
-                    count:
-                        result.insertedCount
-                )
-        } catch {
-            // A normal foreground refresh can try again.
-        }
+        guard healthKit.accessState == .requestFinished else { return }
+        WorkoutBackgroundDelegate.startIfReady()
     }
     
     private func initialLoadFailureView(
@@ -1080,7 +1048,10 @@ struct ContentView: View {
                         .buttonStyle(.plain)
                     }
                 }
-               
+                Section("Workout Intensity") {
+                    WorkoutBirthYearPicker()
+                    WorkoutMaximumHeartRateSetting()
+                }
                 
                 Section("Workouts") {
                     NavigationLink {
@@ -1123,6 +1094,28 @@ struct ContentView: View {
                         """
                     )
                 }
+                Section("Language") {
+                    AppLanguagePicker()
+                }
+                Section("Support") {
+                    if let url = URL(string: "mailto:\(supportEmail)?subject=Enough%20Support") {
+                        Link(destination: url) {
+                            Label("Email Us", systemImage: "envelope")
+                        }
+                    }
+
+                    Button {
+                        UIPasteboard.general.string = supportEmail
+                        supportEmailCopied = true
+                    } label: {
+                        Label(
+                            supportEmailCopied
+                                ? LocalizedStringKey("Email Address Copied")
+                                : LocalizedStringKey("Copy Email Address"),
+                            systemImage: supportEmailCopied ? "checkmark" : "doc.on.doc"
+                        )
+                    }
+                }
                 Section("About") {
                     NavigationLink {
                         HowEnoughWorksView()
@@ -1133,10 +1126,6 @@ struct ContentView: View {
                         )
                     }
 
-                    LabeledContent(
-                        "Guidance version",
-                        value: "1.1"
-                    )
                 }
             }
             .navigationTitle("Settings")
@@ -1213,47 +1202,7 @@ struct ContentView: View {
     }
 
     private func updateSmartReminder() async {
-        let defaults =
-            UserDefaults.standard
-
-        let enabled =
-            defaults.bool(
-                forKey:
-                    ReminderService.enabledKey
-            )
-
-        guard enabled else {
-            ReminderService()
-                .cancelScheduledReminder()
-
-            return
-        }
-
-        let hour =
-            defaults.object(
-                forKey:
-                    ReminderService.hourKey
-            ) as? Int ?? 18
-
-        let minute =
-            defaults.object(
-                forKey:
-                    ReminderService.minuteKey
-            ) as? Int ?? 0
-
-        let reminders =
-            ReminderService()
-
-        _ = await reminders
-            .updateSmartReminder(
-                enabled: enabled,
-                preferredHour: hour,
-                preferredMinute: minute,
-                snapshot:
-                    dashboard.input?.snapshot,
-                assessment:
-                    dashboard.assessment
-            )
+        await WorkoutBackgroundDelegate.updateSmartReminder()
     }
 
 
@@ -1265,25 +1214,21 @@ struct ContentView: View {
                 modelContext: modelContext,
                 now: AppRuntime.now
             )
-
             return
         }
-        await healthKit.refreshAccessState()
-        
-        if dashboard.input == nil {
-            dashboard.loadStoredData(
-                modelContext: modelContext
-            )
-        }
-        if healthKit.accessState
-            == .requestFinished {
 
+        await healthKit.refreshAccessState()
+        startWorkoutObservation()
+
+        if dashboard.input == nil {
+            dashboard.loadStoredData(modelContext: modelContext)
+        }
+
+        if scenePhase == .active,
+           healthKit.accessState == .requestFinished {
             await refreshDashboard()
         } else {
-          
-            dashboard.loadStoredData(
-                modelContext: modelContext
-            )
+            dashboard.loadStoredData(modelContext: modelContext)
         }
     }
 
@@ -1376,95 +1321,95 @@ struct ContentView: View {
             .reason {
 
         case .targetsMet:
-            return """
+            return AppLanguage.localized("""
             Your recorded aerobic and strength targets \
             are met.
-            """
+            """, locale: locale)
         case .aerobicCoverageExpiringSoon:
-            return """
+            return AppLanguage.localized("""
             Enough aerobic activity will leave your rolling \
             seven-day window soon to put the target at risk.
-            """
+            """, locale: locale)
 
         case .strengthCoverageExpiringSoon:
-            return """
+            return AppLanguage.localized("""
             At least one counted strength day will leave your \
             rolling seven-day window soon.
-            """
+            """, locale: locale)
             
         case .movementBelowUsual:
-            return """
+            return AppLanguage.localized("""
             Your average steps across the last seven completed \
             days are substantially below your usual level.
-            """
+            """, locale: locale)
 
         case .bothTargetsExpiringSoon:
-            return """
+            return AppLanguage.localized("""
             Aerobic activity and a strength day will leave your \
             rolling seven-day window soon.
-            """
+            """, locale: locale)
             
         case .aerobicGap:
-            return """
+            return AppLanguage.localized("""
             A substantial aerobic gap remains in the \
             current seven-day window.
-            """
+            """, locale: locale)
 
         case .strengthGap:
-            return """
+            return AppLanguage.localized("""
             Strength is still below your 7-day target.
-            """
+            """, locale: locale)
 
         case .smallRemainingGap:
-            return """
+            return AppLanguage.localized("""
             A small activity gap remains. A hard workout \
             is unnecessary.
-            """
+            """, locale: locale)
 
         case .recentStrengthSession:
-            return """
+            return AppLanguage.localized("""
             Strength is below target, but a recent \
             session is recorded.
-            """
+            """, locale: locale)
 
         case .aerobicSessionAlreadyCompleted:
-            return """
+            return AppLanguage.localized("""
             An aerobic session has already been completed \
             today.
-            """
+            """, locale: locale)
 
         case .lowMovement:
-            return """
+            return AppLanguage.localized("""
             Your targets are met, but today has involved \
             little movement.
-            """
+            """, locale: locale)
 
         case .recoveryChoice:
-            return """
+            return AppLanguage.localized("""
             You selected a recovery day. Light movement \
             is enough if it feels appropriate.
-            """
+            """, locale: locale)
 
         case .unavailableRecords:
-            return """
+            return AppLanguage.localized("""
             No accessible activity records are available.
-            """
+            """, locale: locale)
 
         case .staleRecords:
-            return """
+            return AppLanguage.localized("""
             Your activity records need to be refreshed.
-            """
+            """, locale: locale)
 
         case .importing:
-            return """
+            return AppLanguage.localized("""
             Activity history is still importing.
-            """
+            """, locale: locale)
 
         case .outsideGuidedScope:
-            return """
+            return AppLanguage.localized("""
             The general V1 guidance does not fit this \
             profile.
-            """
+            """, locale: locale)
         }
     }
 }

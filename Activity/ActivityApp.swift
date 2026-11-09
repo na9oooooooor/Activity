@@ -3,15 +3,18 @@ import SwiftData
 
 @main
 struct ActivityHealthApp: App {
+    @AppStorage(AppLanguage.storageKey)
+    private var language: AppLanguage = .system
+
     @AppStorage(
         AppAppearance.storageKey
     )
     private var appearanceRawValue =
         AppAppearance.system.rawValue
-    private let modelContainer:
-        ModelContainer
+    @UIApplicationDelegateAdaptor(WorkoutBackgroundDelegate.self)
+    private var workoutDelegate
 
-    init() {
+    static let modelContainer: ModelContainer = {
         let schema = Schema([
             StoredWorkout.self,
             WorkoutRolePreference.self,
@@ -20,39 +23,28 @@ struct ActivityHealthApp: App {
             AppSettings.self
         ])
 
-        let configuration =
-            ModelConfiguration(
-                "ActivityLocal",
-                schema: schema,
-                isStoredInMemoryOnly:
-                    AppRuntime.isScreenshotMode,
-                cloudKitDatabase: .none
-            )
+        let configuration = ModelConfiguration(
+            "ActivityLocal",
+            schema: schema,
+            isStoredInMemoryOnly: AppRuntime.isScreenshotMode,
+            cloudKitDatabase: .none
+        )
 
         do {
-            modelContainer =
-                try ModelContainer(
-                    for: schema,
-                    configurations: [
-                        configuration
-                    ]
-                )
-            if AppRuntime.isScreenshotMode {
-                try ScreenshotDataSeeder.seed(
-                    modelContext:
-                        modelContainer.mainContext
-                )
-            }
-        } catch {
-            fatalError(
-                """
-                Could not create the local activity database: \
-                \(error.localizedDescription)
-                """
+            let container = try ModelContainer(
+                for: schema,
+                configurations: [configuration]
             )
+
+            if AppRuntime.isScreenshotMode {
+                try ScreenshotDataSeeder.seed(modelContext: container.mainContext)
+            }
+
+            return container
+        } catch {
+            fatalError("Could not create the local activity database: \(error.localizedDescription)")
         }
-        
-    }
+    }()
     
     private var resolvedColorScheme:
         ColorScheme? {
@@ -72,10 +64,15 @@ struct ActivityHealthApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .transformEnvironment(\.locale) { locale in
+                    if let override = language.localeOverride {
+                        locale = override
+                    }
+                }
                 .preferredColorScheme(
                     resolvedColorScheme
                 )
         }
-        .modelContainer(modelContainer)
+        .modelContainer(Self.modelContainer)
     }
 }

@@ -126,11 +126,25 @@ struct SevenDayActivityStrip: View {
                 spacing: 8
             ) {
                 ForEach(days) { day in
-                    bar(for: day)
-                        .frame(
-                            maxWidth: .infinity,
-                            alignment: .bottom
-                        )
+                    VStack(spacing: 3) {
+                        let minutes = day.moderateEquivalentMinutes
+
+                        if day.hasData, minutes > 0 {
+                            let rounded = minutes.formatted(
+                                .number.precision(.fractionLength(0))
+                            )
+
+                            Text(minutes < 1 ? "<1 min" : "\(rounded) min")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.5)
+                                .frame(width: barWidth)
+                        }
+
+                        bar(for: day)
+                    }
+                    .frame(maxWidth: .infinity)
                 }
             }
         }
@@ -140,34 +154,24 @@ struct SevenDayActivityStrip: View {
     private var strengthMarkers: some View {
         HStack(spacing: 8) {
             ForEach(days) { day in
-                Group {
+                HStack(spacing: 2) {
                     if day.isStrengthDay {
-                        Image(
-                            systemName: "dumbbell.fill"
-                        )
-                        .font(
-                            .system(
-                                size: 9,
-                                weight: .semibold
-                            )
-                        )
-                        .foregroundStyle(.white)
-                        .frame(
-                            width: 20,
-                            height: 20
-                        )
-                        .background(
-                            tint,
-                            in: Circle()
-                        )
-                    } else {
-                        Color.clear
-                            .frame(
-                                width: 20,
-                                height: 20
-                            )
+                        Image(systemName: "dumbbell.fill")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 18, height: 18)
+                            .background(tint, in: Circle())
+
+                        if day.strengthWorkoutCount > 1 {
+                            Text("×\(day.strengthWorkoutCount)")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.5)
+                        }
                     }
                 }
+                .frame(width: barWidth, height: 20)
                 .frame(maxWidth: .infinity)
             }
         }
@@ -180,7 +184,7 @@ struct SevenDayActivityStrip: View {
                 Text(
                     day.dayStart.formatted(
                         .dateTime
-                            .weekday(.narrow)
+                            .weekday(.narrow).locale(AppLanguage.currentLocale)
                     )
                 )
                 .font(.caption)

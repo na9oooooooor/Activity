@@ -1,9 +1,16 @@
 import Foundation
 
+nonisolated struct WorkoutIntensitySegment: Codable, Sendable {
+    let startOffset: TimeInterval
+    var endOffset: TimeInterval
+    let band: RelativeIntensityBand
+}
+
 struct AutomaticIntensityResult: Sendable {
     let moderateMinutes: Double?
     let vigorousMinutes: Double?
     let sourceRawValue: String
+    var timelineData: Data? = nil
 
     static let unavailable =
         AutomaticIntensityResult(
@@ -15,118 +22,126 @@ struct AutomaticIntensityResult: Sendable {
 
 enum AutomaticIntensityClassifier {
     static func classify(
-        workoutStart: Date,
-        workoutEnd: Date,
-        recordedDurationMinutes: Double,
-        physicalEffort:
-            [PhysicalEffortValue],
-        averageMETs: Double?
+        _ workout: HealthKitWorkoutValue
     ) -> AutomaticIntensityResult {
-        let effortResult =
-            classifyPhysicalEffort(
-                workoutStart: workoutStart,
-                workoutEnd: workoutEnd,
-                samples: physicalEffort
-            )
+        let activeMinutes = workout.activePeriods.reduce(0.0) {
+            $0 + $1.duration
+        } / 60
 
-        if let effortResult {
-            return effortResult
-        }
-
-        let averageResult =
-            classifyAverageMETs(
-                averageMETs,
-                durationMinutes:
-                    recordedDurationMinutes
-            )
-
-        if averageResult.moderateMinutes != nil
-            || averageResult.vigorousMinutes != nil {
-
-            return averageResult
-        }
-
-        guard recordedDurationMinutes.isFinite,
-              recordedDurationMinutes > 0
+        guard workout.recordedDurationMinutes.isFinite,
+              workout.recordedDurationMinutes > 0,
+              activeMinutes > 0
         else {
             return .unavailable
         }
 
-        return AutomaticIntensityResult(
-            moderateMinutes:
-                recordedDurationMinutes,
-            vigorousMinutes: 0,
-            sourceRawValue:
-                "workoutDurationConservative"
-        )
-    }
+        let duration = min(workout.recordedDurationMinutes, activeMinutes)
+        let effort = workout.physicalEffortSamples.filter {
+            $0.metabolicEquivalent.isFinite
+                && $0.metabolicEquivalent >= 0
+                && $0.startDate < $0.endDate
+        }.sorted { $0.startDate < $1.startDate }
+        let heartRate = workout.heartRateIntervals
 
-    private static func classifyPhysicalEffort(
-        workoutStart: Date,
-        workoutEnd: Date,
-        samples: [PhysicalEffortValue]
-    ) -> AutomaticIntensityResult? {
-        let sortedSamples = samples.sorted {
-            $0.startDate < $1.startDate
-        }
+        var dates = workout.activePeriods.flatMap { [$0.start, $0.end] }
+        dates += effort.flatMap { [$0.startDate, $0.endDate] }
+        dates += heartRate.flatMap { [$0.time.start, $0.time.end] }
+        let boundaries = Set(dates).sorted()
 
+        var effortIndex = 0
+        var heartRateIndex = 0
         var moderateSeconds = 0.0
         var vigorousSeconds = 0.0
-        var knownSeconds = 0.0
+        var hasTimedEffort = false
+        var usedHeartRate = false
+        var timeline: [WorkoutIntensitySegment] = []
 
+        for (start, end) in zip(boundaries, boundaries.dropFirst()) {
+            guard workout.activePeriods.contains(where: {
+                $0.start <= start && end <= $0.end
+            }) else {
+                continue
+            }
 
-        var cursor = workoutStart
+            while effortIndex < effort.count,
+                  effort[effortIndex].endDate <= start {
+                effortIndex += 1
+            }
 
-        for sample in sortedSamples {
-            guard sample.metabolicEquivalent
-                .isFinite
+            guard effortIndex < effort.count,
+                  effort[effortIndex].startDate <= start
             else {
                 continue
             }
 
-            let clippedStart = max(
-                workoutStart,
-                sample.startDate,
-                cursor
-            )
+            hasTimedEffort = true
+            let met = effort[effortIndex].metabolicEquivalent
+            let seconds = end.timeIntervalSince(start)
 
-            let clippedEnd = min(
-                workoutEnd,
-                sample.endDate
-            )
+            while heartRateIndex < heartRate.count,
+                  heartRate[heartRateIndex].time.end <= start {
+                heartRateIndex += 1
+            }
+            
 
-            guard clippedEnd > clippedStart
-            else {
-                continue
+            let band: RelativeIntensityBand
+
+            if met >= 2, heartRateIndex < heartRate.count,
+               heartRate[heartRateIndex].time.start <= start {
+                usedHeartRate = true
+                band = heartRate[heartRateIndex].band
+            } else if met >= 6 {
+                band = .vigorous
+            } else if met >= 3 {
+                band = .moderate
+            } else {
+                band = .belowModerate
             }
 
-            let seconds =
-                clippedEnd.timeIntervalSince(
-                    clippedStart
-                )
-
-            knownSeconds += seconds
-
-            if sample.metabolicEquivalent >= 6 {
-                vigorousSeconds += seconds
-            } else if sample
-                .metabolicEquivalent >= 3 {
-                moderateSeconds += seconds
+            switch band {
+            case .vigorous: vigorousSeconds += seconds
+            case .moderate: moderateSeconds += seconds
+            case .belowModerate: break
             }
 
-            cursor = clippedEnd
+            let startOffset = start.timeIntervalSince(workout.startDate)
+            let endOffset = end.timeIntervalSince(workout.startDate)
+
+            if let last = timeline.last,
+               last.band == band, last.endOffset == startOffset {
+                timeline[timeline.count - 1].endOffset = endOffset
+            } else {
+                timeline.append(WorkoutIntensitySegment(
+                    startOffset: startOffset,
+                    endOffset: endOffset,
+                    band: band
+                ))
+            }
         }
 
-        guard knownSeconds > 0 else {
-            return nil
+        if hasTimedEffort {
+            let scale = duration / activeMinutes
+
+            return AutomaticIntensityResult(
+                moderateMinutes: moderateSeconds * scale / 60,
+                vigorousMinutes: vigorousSeconds * scale / 60,
+                sourceRawValue: usedHeartRate ? "heartRateReserve" : "physicalEffort",
+                timelineData: try? JSONEncoder().encode(timeline)
+            )
+        }
+
+        let average = classifyAverageMETs(
+            workout.averageMETs,
+            durationMinutes: duration
+        )
+        if average.moderateMinutes != nil || average.vigorousMinutes != nil {
+            return average
         }
 
         return AutomaticIntensityResult(
-            moderateMinutes:
-                moderateSeconds / 60,
-            vigorousMinutes:
-                vigorousSeconds / 60,
-            sourceRawValue: "physicalEffort"
+            moderateMinutes: duration,
+            vigorousMinutes: 0,
+            sourceRawValue: "workoutDurationConservative"
         )
     }
 

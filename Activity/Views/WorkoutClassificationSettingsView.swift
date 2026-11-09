@@ -143,10 +143,7 @@ struct WorkoutClassificationSettingsView: View {
             Section {
                 Text(
                     """
-                    A workout classification decides whether an \
-                    activity can contribute aerobic minutes, a \
-                    strength day, both, or neither. Aerobic minutes \
-                    still require intensity evidence.
+                    Choose whether each workout type can count toward aerobic minutes, strength days, or both. “Don’t count” keeps those workouts in your history and excludes them from both targets.
                     """
                 )
                 .font(.footnote)
@@ -221,7 +218,7 @@ struct WorkoutClassificationSettingsView: View {
             } label: {
                 menuLabel(
                     title:
-                        "Use Default (\(definition.defaultRole.title))",
+                        AppLanguage.localized("Use Default (\(definition.defaultRole.title))"),
                     selected: preference == nil
                 )
             }
@@ -387,11 +384,11 @@ struct WorkoutClassificationSettingsView: View {
     ) -> some View {
         if selected {
             Label(
-                title,
+                LocalizedStringKey(title),
                 systemImage: "checkmark"
             )
         } else {
-            Text(title)
+            Text(LocalizedStringKey(title))
         }
     }
 

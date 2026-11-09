@@ -34,20 +34,11 @@ enum WorkoutRole:
 
     var title: String {
         switch self {
-        case .unknown:
-            return "Needs review"
-
-        case .aerobic:
-            return "Aerobic"
-
-        case .strength:
-            return "Strength"
-
-        case .both:
-            return "Aerobic and strength"
-
-        case .neither:
-            return "Neither / light activity"
+        case .unknown: return AppLanguage.localized("Needs review")
+        case .aerobic: return AppLanguage.localized("Aerobic")
+        case .strength: return AppLanguage.localized("Strength")
+        case .both: return AppLanguage.localized("Aerobic and strength")
+        case .neither: return AppLanguage.localized("Don’t count")
         }
     }
 
@@ -243,32 +234,26 @@ enum WorkoutIntensityChoice:
     var title: String {
         switch self {
         case .light:
-            return "Light"
-
+            return AppLanguage.localized(LocalizedStringResource("workout.intensity.light", defaultValue: "Light"))
         case .moderate:
-            return "Moderate"
-
+            return AppLanguage.localized("Moderate")
         case .vigorous:
-            return "Vigorous"
-
+            return AppLanguage.localized("Vigorous")
         case .mixed:
-            return "Mixed"
+            return AppLanguage.localized("Mixed")
         }
     }
 
     var guidance: String {
         switch self {
         case .light:
-            return "Comfortable breathing. Does not add aerobic target minutes."
-
+            return AppLanguage.localized("Comfortable breathing. Does not add aerobic target minutes.")
         case .moderate:
-            return "You can talk, but singing would be difficult."
-
+            return AppLanguage.localized("You can talk, but singing would be difficult.")
         case .vigorous:
-            return "You can only say a few words before pausing."
-
+            return AppLanguage.localized("You can only say a few words before pausing.")
         case .mixed:
-            return "The session contained both moderate and vigorous periods."
+            return AppLanguage.localized("The session contained both moderate and vigorous periods.")
         }
     }
 }
@@ -292,6 +277,12 @@ struct PhysicalEffortValue: Sendable {
     let metabolicEquivalent: Double
 }
 
+nonisolated struct WorkoutHeartRateSample: Sendable {
+    let startDate: Date
+    let endDate: Date
+    let beatsPerMinute: Double
+}
+
 struct HealthKitWorkoutValue: Sendable {
     let healthKitUUID: String
 
@@ -308,7 +299,8 @@ struct HealthKitWorkoutValue: Sendable {
         [PhysicalEffortValue]
 
     let averageMETs: Double?
-
+    let heartRateIntervals: [WorkoutHeartRateInterval]
+    let activePeriods: [DateInterval]
     let manualRole: WorkoutRole?
     let manualModerateMinutes: Double?
     let manualVigorousMinutes: Double?
@@ -320,7 +312,8 @@ struct WorkoutImportResult:
 
     let insertedCount: Int
     let updatedCount: Int
-
+    let insertedStrengthCount: Int
+    
     var totalImportedCount: Int {
         insertedCount + updatedCount
     }
