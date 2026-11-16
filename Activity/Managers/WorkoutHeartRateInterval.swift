@@ -8,11 +8,25 @@ nonisolated struct WorkoutHeartRateInterval: Sendable {
     static func make(
         for workout: HKWorkout,
         profile: HeartRateReserveProfile?,
-        samples: [WorkoutHeartRateSample]
+        samples: [WorkoutHeartRateSample],
+        customThresholds: WorkoutHeartRateThresholds? = nil
     ) -> [WorkoutHeartRateInterval] {
-        guard let profile, workout.startDate < workout.endDate else {
+        let thresholds = customThresholds ?? profile.flatMap {
+            WorkoutHeartRateThresholds(
+                moderateStart: $0.moderateThreshold,
+                vigorousStart: $0.vigorousThreshold
+            )
+        }
+
+        guard let thresholds,
+              workout.startDate < workout.endDate
+        else {
             return []
         }
+
+        let maximum = customThresholds == nil
+            ? profile?.maximumHeartRate
+            : nil
 
         let periods = activePeriods(for: workout)
         let ordered = samples.sorted { $0.startDate < $1.startDate }
@@ -23,19 +37,25 @@ nonisolated struct WorkoutHeartRateInterval: Sendable {
             let seconds = end.timeIntervalSince(start)
 
             guard seconds > 0, seconds <= 20,
-                  periods.contains(where: { $0.start <= start && end <= $0.end }),
-                  let firstEstimate = profile.estimate(for: first.beatsPerMinute),
-                  let secondEstimate = profile.estimate(for: second.beatsPerMinute),
-                  !firstEstimate.exceedsMaximum,
-                  !secondEstimate.exceedsMaximum,
-                  firstEstimate.band == secondEstimate.band
+                  periods.contains(where: {
+                      $0.start <= start && end <= $0.end
+                  }),
+                  let firstBand = thresholds.band(for: first.beatsPerMinute),
+                  let secondBand = thresholds.band(for: second.beatsPerMinute),
+                  firstBand == secondBand
             else {
+                return nil
+            }
+
+            if let maximum,
+               first.beatsPerMinute > maximum
+                || second.beatsPerMinute > maximum {
                 return nil
             }
 
             return WorkoutHeartRateInterval(
                 time: DateInterval(start: start, end: end),
-                band: firstEstimate.band
+                band: firstBand
             )
         }
     }

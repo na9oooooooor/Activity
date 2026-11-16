@@ -15,7 +15,7 @@ private enum TodayDashboardSheet:
 struct TodayDashboardView: View {
     let input: DashboardInput
     let assessment: ActivityAssessment
-
+    let canCelebrate: Bool
     let hasPlusAccess: Bool
     let recommendationReason: String
     let onShowExplanation: () -> Void
@@ -85,7 +85,8 @@ struct TodayDashboardView: View {
                     recommendationReason:
                         assessment.recommendation.reason,
                     recordState:
-                        input.snapshot.recordState
+                        input.snapshot.recordState,
+                    canCelebrate: canCelebrate && presentedSheet == nil
                 ).padding(
                     .horizontal,
                     -ActivityTheme.pagePadding
@@ -280,7 +281,23 @@ struct TodayDashboardView: View {
         }
 
         if input.targets.strengthMinimumDays == 0 {
-            return AppLanguage.localized("\(aerobicMinutesRemaining) aerobic minutes remain.")
+            if assessment.aerobicTargetMet {
+                return AppLanguage.localized("Your aerobic target is covered.")
+            }
+
+            let minutes = Int(
+                input.snapshot.moderateEquivalentMinutes.rounded()
+            )
+
+            if minutes == 0 {
+                return AppLanguage.localized(
+                    "Start small. Build at your own pace."
+                )
+            }
+
+            return AppLanguage.localized(
+                "\(minutes) aerobic min. Every bit adds up."
+            )
         }
         if assessment.aerobicTargetMet {
             return AppLanguage.localized("Your aerobic target is covered.")
@@ -822,7 +839,7 @@ struct TodayDashboardView: View {
 
                     targetMetric(
                         title: "Strength",
-                        metTitle: "Aerobic met",
+                        metTitle: "Strength met",
                         value: Double(input.snapshot.strengthDays),
                         target: Double(input.targets.strengthMinimumDays),
                         unit: "days"
@@ -841,7 +858,7 @@ struct TodayDashboardView: View {
         unit: String
     ) -> some View {
         VStack(
-            alignment: .leading,
+            alignment: input.targets.strengthMinimumDays == 0 ? .center : .leading,
             spacing: 10
         ) {
             HStack(
@@ -889,7 +906,7 @@ struct TodayDashboardView: View {
         }
         .frame(
             maxWidth: .infinity,
-            alignment: .leading
+            alignment: input.targets.strengthMinimumDays == 0 ? .center : .leading
         )
         .accessibilityElement(
             children: .combine
@@ -1049,9 +1066,23 @@ struct TodayDashboardView: View {
 
     private var healthSummary: String {
         if input.targets.strengthMinimumDays == 0 {
-            return assessment.aerobicTargetMet
-                ? AppLanguage.localized("Your aerobic target is covered.")
-                : AppLanguage.localized("\(aerobicMinutesRemaining) aerobic minutes remain.")
+            if assessment.aerobicTargetMet {
+                return AppLanguage.localized("Your aerobic target is covered.")
+            }
+
+            let minutes = Int(
+                input.snapshot.moderateEquivalentMinutes.rounded()
+            )
+
+            if minutes == 0 {
+                return AppLanguage.localized(
+                    "Start small. Build at your own pace."
+                )
+            }
+
+            return AppLanguage.localized(
+                "\(minutes) aerobic min. Every bit adds up."
+            )
         }
 
         if assessment.aerobicTargetMet && assessment.strengthTargetMet {
@@ -1066,7 +1097,32 @@ struct TodayDashboardView: View {
             return AppLanguage.localized("Strength target reached. Aerobic activity remains below your current target.")
         }
 
-        return AppLanguage.localized("Aerobic activity and strength frequency remain below your current targets.")
+        let minutes = Int(
+            input.snapshot.moderateEquivalentMinutes.rounded()
+        )
+        let strengthDays = input.snapshot.strengthDays
+
+        if minutes == 0 && strengthDays == 0 {
+            return AppLanguage.localized(
+                "Start small. Build at your own pace."
+            )
+        }
+
+        if strengthDays == 0 {
+            return AppLanguage.localized(
+                "\(minutes) aerobic min. Every bit adds up."
+            )
+        }
+
+        if strengthDays == 1 {
+            return AppLanguage.localized(
+                "\(minutes) aerobic min · 1 strength day. Every bit adds up."
+            )
+        }
+
+        return AppLanguage.localized(
+            "\(minutes) aerobic min · \(strengthDays) strength days. Every bit adds up."
+        )
     }
 
     

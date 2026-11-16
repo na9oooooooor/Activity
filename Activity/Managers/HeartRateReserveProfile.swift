@@ -30,19 +30,29 @@ nonisolated struct HeartRateReserveProfile: Sendable {
     }
 
     init?(
-        ageAtWorkout: Int,
+        ageAtWorkout: Int?,
         restingHeartRate: Double,
         measuredMaximumHeartRate: Double? = nil
     ) {
-        guard (18...120).contains(ageAtWorkout),
-              restingHeartRate.isFinite,
+        guard restingHeartRate.isFinite,
               restingHeartRate > 0
         else {
             return nil
         }
 
-        let maximum = measuredMaximumHeartRate
-            ?? (208 - 0.7 * Double(ageAtWorkout))
+        let maximum: Double
+
+        if let measuredMaximumHeartRate {
+            maximum = measuredMaximumHeartRate
+        } else {
+            guard let ageAtWorkout,
+                  (18...120).contains(ageAtWorkout)
+            else {
+                return nil
+            }
+
+            maximum = 208 - 0.7 * Double(ageAtWorkout)
+        }
 
         guard maximum.isFinite,
               maximum > restingHeartRate
@@ -52,8 +62,7 @@ nonisolated struct HeartRateReserveProfile: Sendable {
 
         self.restingHeartRate = restingHeartRate
         self.maximumHeartRate = maximum
-        self.maximumIsEstimated =
-            measuredMaximumHeartRate == nil
+        self.maximumIsEstimated = measuredMaximumHeartRate == nil
     }
 
     func estimate(
@@ -70,14 +79,13 @@ nonisolated struct HeartRateReserveProfile: Sendable {
             return nil
         }
 
-        let band: RelativeIntensityBand
-
-        if heartRate >= vigorousThreshold {
-            band = .vigorous
-        } else if heartRate >= moderateThreshold {
-            band = .moderate
-        } else {
-            band = .belowModerate
+        guard let thresholds = WorkoutHeartRateThresholds(
+            moderateStart: moderateThreshold,
+            vigorousStart: vigorousThreshold
+        ),
+        let band = thresholds.band(for: heartRate)
+        else {
+            return nil
         }
 
         return HeartRateReserveEstimate(

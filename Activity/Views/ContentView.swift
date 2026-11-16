@@ -15,7 +15,7 @@ struct ContentView: View {
     @State private var showingExplanation = false
     @State private var selectedTab: AppTab = .today
     @State private var showingSettings = false
-    @State private var supportEmailCopied = false
+    @State private var intensitySettingsRefreshPending = false
     private let supportEmail = "alali.nasx@gmail.com"
     @State private var showingSettingsPaywall = false
     @State private var purchases = PurchaseManager()
@@ -661,6 +661,11 @@ struct ContentView: View {
                     TodayDashboardView(
                         input: input,
                         assessment: assessment,
+                        canCelebrate: selectedTab == .today
+                            && !showingSettings
+                            && !showingExplanation
+                            && !showingTodayPaywall
+                            && !onboardingPresented.wrappedValue,
                         hasPlusAccess:
                             purchases.hasPlusAccess,
                         recommendationReason:
@@ -1050,7 +1055,17 @@ struct ContentView: View {
                 }
                 Section("Workout Intensity") {
                     WorkoutBirthYearPicker()
-                    WorkoutMaximumHeartRateSetting()
+                    NavigationLink {
+                        WorkoutHeartRateSettingsView(
+                            healthKit: healthKit,
+                            onSaved: {
+                                intensitySettingsRefreshPending = true
+                                await refreshDashboard()
+                            }
+                        )
+                    } label: {
+                        Text("Heart-rate thresholds")
+                    }
                 }
                 
                 Section("Workouts") {
@@ -1098,22 +1113,12 @@ struct ContentView: View {
                     AppLanguagePicker()
                 }
                 Section("Support") {
-                    if let url = URL(string: "mailto:\(supportEmail)?subject=Enough%20Support") {
+                    if let url = URL(
+                        string: "mailto:\(supportEmail)?subject=Enough%20Support"
+                    ) {
                         Link(destination: url) {
                             Label("Email Us", systemImage: "envelope")
                         }
-                    }
-
-                    Button {
-                        UIPasteboard.general.string = supportEmail
-                        supportEmailCopied = true
-                    } label: {
-                        Label(
-                            supportEmailCopied
-                                ? LocalizedStringKey("Email Address Copied")
-                                : LocalizedStringKey("Copy Email Address"),
-                            systemImage: supportEmailCopied ? "checkmark" : "doc.on.doc"
-                        )
                     }
                 }
                 Section("About") {
@@ -1268,10 +1273,16 @@ struct ContentView: View {
             return
         }
 
+        intensitySettingsRefreshPending = false
+
         await dashboard.refresh(
             healthKit: healthKit,
             modelContext: modelContext
         )
+
+        if intensitySettingsRefreshPending {
+            await refreshDashboard()
+        }
     }
 
     // MARK: - Formatting
@@ -1321,10 +1332,17 @@ struct ContentView: View {
             .reason {
 
         case .targetsMet:
-            return AppLanguage.localized("""
-            Your recorded aerobic and strength targets \
-            are met.
-            """, locale: locale)
+            if dashboard.input?.targets.strengthMinimumDays == 0 {
+                return AppLanguage.localized(
+                    "Your aerobic target is covered.",
+                    locale: locale
+                )
+            }
+
+            return AppLanguage.localized(
+                "Your recorded aerobic and strength targets are met.",
+                locale: locale
+            )
         case .aerobicCoverageExpiringSoon:
             return AppLanguage.localized("""
             Enough aerobic activity will leave your rolling \

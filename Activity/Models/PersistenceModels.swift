@@ -37,6 +37,7 @@ final class StoredWorkout {
     var moderateMinutes: Double?
     var vigorousMinutes: Double?
     var intensityTimelineData: Data? = nil
+    var heartRateContextData: Data? = nil
     /*
      Examples:
      "physicalEffort"

@@ -987,8 +987,21 @@ final class HealthKitService {
             : nil
 
         let birthDate = readBirthDate(calendar: calendar) ?? fallbackBirthDate
-        let measuredMaximumHeartRate = WorkoutIntensityPreferences.measuredMaximumHeartRate
-        let restingHeartRateByDay = birthDate == nil
+        let heartRateMode = WorkoutIntensityPreferences.heartRateMode
+
+        let measuredMaximumHeartRate = heartRateMode == .customHeartRates
+            ? WorkoutIntensityPreferences.measuredMaximumHeartRate
+            : nil
+
+        let customThresholds = heartRateMode == .customThresholds
+            ? WorkoutIntensityPreferences.customHeartRateThresholds
+            : nil
+        let customRestingHeartRate = heartRateMode == .customHeartRates
+            ? WorkoutIntensityPreferences.customRestingHeartRate
+            : nil
+
+        let restingHeartRateByDay = customRestingHeartRate != nil
+            || heartRateMode == .customThresholds
             ? [:]
             : await fetchRestingHeartRateByDay(
                 for: workouts,
@@ -1009,10 +1022,11 @@ final class HealthKitService {
                 for: workout.startDate,
                 birthDate: birthDate,
                 measuredMaximumHeartRate: measuredMaximumHeartRate,
+                customRestingHeartRate: customRestingHeartRate,
                 restingHeartRateByDay: restingHeartRateByDay,
                 calendar: calendar
             )
-            let heartRateSamples = heartRateProfile == nil
+            let heartRateSamples = heartRateProfile == nil && customThresholds == nil
                 ? []
                 : await fetchWorkoutHeartRate(for: workout)
             values.append(
@@ -1051,9 +1065,15 @@ final class HealthKitService {
                     heartRateIntervals: WorkoutHeartRateInterval.make(
                         for: workout,
                         profile: heartRateProfile,
-                        samples: heartRateSamples
+                        samples: heartRateSamples,
+                        customThresholds: customThresholds
                     ),
                     activePeriods: WorkoutHeartRateInterval.activePeriods(for: workout),
+                    heartRateContext: WorkoutHeartRateContext(
+                        profile: heartRateProfile,
+                        customThresholds: customThresholds,
+                        restingHeartRateIsCustom: customRestingHeartRate != nil
+                    ),
                     manualRole:
                         manualRole(from: workout),
                     manualModerateMinutes:
@@ -1098,6 +1118,45 @@ final class HealthKitService {
         ]
     }
     
+    func automaticHeartRateProfile(
+        now: Date = .now
+    ) async -> HeartRateReserveProfile? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+
+        let birthYear = UserDefaults.standard.integer(
+            forKey: WorkoutIntensityPreferences.birthYearKey
+        )
+
+        let fallbackBirthDate = birthYear > 0
+            ? calendar.date(
+                from: DateComponents(
+                    year: birthYear,
+                    month: 12,
+                    day: 31
+                )
+            )
+            : nil
+
+        let birthDate = readBirthDate(calendar: calendar)
+            ?? fallbackBirthDate
+
+        let restingRates = await fetchRestingHeartRateByDay(
+            for: [],
+            calendar: calendar,
+            referenceDate: now
+        )
+
+        return makeHeartRateProfile(
+            for: now,
+            birthDate: birthDate,
+            measuredMaximumHeartRate: nil,
+            customRestingHeartRate: nil,
+            restingHeartRateByDay: restingRates,
+            calendar: calendar
+        )
+    }
+    
     private func readBirthDate(calendar: Calendar) -> Date? {
         guard let components = try? healthStore.dateOfBirthComponents(),
               let year = components.year,
@@ -1114,19 +1173,21 @@ final class HealthKitService {
 
     private func fetchRestingHeartRateByDay(
         for workouts: [HKWorkout],
-        calendar: Calendar
+        calendar: Calendar,
+        referenceDate: Date? = nil
     ) async -> [Date: Double] {
-        guard let first = workouts.first, let last = workouts.last,
+        guard let firstDate = referenceDate ?? workouts.first?.startDate,
+              let lastDate = referenceDate ?? workouts.last?.startDate,
               let start = calendar.date(
                 byAdding: .day,
                 value: -28,
-                to: calendar.startOfDay(for: first.startDate)
+                to: calendar.startOfDay(for: firstDate)
               )
         else {
             return [:]
         }
 
-        let end = calendar.startOfDay(for: last.startDate)
+        let end = calendar.startOfDay(for: lastDate)
         let predicate = HKQuery.predicateForSamples(
             withStart: start,
             end: end,
@@ -1164,41 +1225,54 @@ final class HealthKitService {
         for workoutDate: Date,
         birthDate: Date?,
         measuredMaximumHeartRate: Double?,
+        customRestingHeartRate: Double?,
         restingHeartRateByDay: [Date: Double],
         calendar: Calendar
     ) -> HeartRateReserveProfile? {
         let workoutDay = calendar.startOfDay(for: workoutDate)
 
-        guard let birthDate,
-              birthDate <= workoutDay,
-              let age = calendar.dateComponents(
-                [.year], from: birthDate, to: workoutDay
-              ).year,
-              let start = calendar.date(
-                byAdding: .day, value: -28, to: workoutDay
-              )
-        else {
-            return nil
+        let age = birthDate.flatMap { date -> Int? in
+            guard date <= workoutDay else {
+                return nil
+            }
+
+            return calendar.dateComponents(
+                [.year],
+                from: date,
+                to: workoutDay
+            ).year
         }
 
-        let priorDays = restingHeartRateByDay.filter { day, _ in
-            day >= start && day < workoutDay
-        }
+        let restingHeartRate: Double
 
-        guard priorDays.count >= 3,
-              let restingHeartRate = median(Array(priorDays.values))
-        else {
-            return nil
-        }
+        if let customRestingHeartRate {
+            restingHeartRate = customRestingHeartRate
+        } else {
+            guard let start = calendar.date(
+                byAdding: .day,
+                value: -28,
+                to: workoutDay
+            ) else {
+                return nil
+            }
 
-        let usableMaximum = measuredMaximumHeartRate.flatMap { maximum in
-            maximum > restingHeartRate ? maximum : nil
+            let priorDays = restingHeartRateByDay.filter { day, _ in
+                day >= start && day < workoutDay
+            }
+
+            guard priorDays.count >= 3,
+                  let medianRestingRate = median(Array(priorDays.values))
+            else {
+                return nil
+            }
+
+            restingHeartRate = medianRestingRate
         }
 
         return HeartRateReserveProfile(
             ageAtWorkout: age,
             restingHeartRate: restingHeartRate,
-            measuredMaximumHeartRate: usableMaximum
+            measuredMaximumHeartRate: measuredMaximumHeartRate
         )
     }
 

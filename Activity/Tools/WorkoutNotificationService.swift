@@ -92,7 +92,17 @@ struct WorkoutNotificationService {
             }
 
             content.userInfo["workoutPriority"] = priority
+            guard UIApplication.shared.applicationState != .active else { return }
 
+            let reservedCompletionSound = newlyMetTargets
+                && settings.soundSetting == .enabled
+                && !CompletionCelebration.soundHandled
+
+            if reservedCompletionSound {
+                CompletionCelebration.soundHandled = true
+            } else if newlyMetTargets {
+                content.sound = nil
+            }
             let request = UNNotificationRequest(
                 identifier: pending?.identifier ?? "enough.workout-update.\(UUID().uuidString)",
                 content: content,
@@ -102,6 +112,9 @@ struct WorkoutNotificationService {
             do {
                 try await center.add(request)
             } catch {
+                if reservedCompletionSound {
+                    CompletionCelebration.soundHandled = false
+                }
                 Logger(
                     subsystem: Bundle.main.bundleIdentifier ?? "Enough",
                     category: "Notifications"
@@ -111,5 +124,23 @@ struct WorkoutNotificationService {
 
         Self.schedulingTask = task
         await task.value
+    }
+}
+
+@MainActor
+enum CompletionCelebration {
+    static var revealPlayed: Bool {
+        get { UserDefaults.standard.bool(forKey: "enough.completionRevealPlayed") }
+        set { UserDefaults.standard.set(newValue, forKey: "enough.completionRevealPlayed") }
+    }
+
+    static var soundHandled: Bool {
+        get { UserDefaults.standard.bool(forKey: "enough.completionSoundHandled") }
+        set { UserDefaults.standard.set(newValue, forKey: "enough.completionSoundHandled") }
+    }
+
+    static func reset() {
+        revealPlayed = false
+        soundHandled = false
     }
 }

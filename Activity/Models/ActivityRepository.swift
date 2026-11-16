@@ -385,6 +385,7 @@ final class ActivityRepository {
 
                 if !keepOlderLocalManualEntry {
                     existing.intensityTimelineData = effectiveIntensity.timelineData
+                    existing.heartRateContextData = effectiveIntensity.heartRateContextData
                     existing.workoutRole =
                         effectiveRole
 
@@ -443,7 +444,7 @@ final class ActivityRepository {
                 )
                 stored.intensityTimelineData = effectiveIntensity.timelineData
                 modelContext.insert(stored)
-
+                stored.heartRateContextData = effectiveIntensity.heartRateContextData
                 storedByUUID[
                     incoming.healthKitUUID
                 ] = stored
@@ -546,6 +547,7 @@ final class ActivityRepository {
         workout.vigorousMinutes = vigorous
         workout.intensitySourceRawValue = result.sourceRawValue
         workout.intensityTimelineData = result.timelineData
+        workout.heartRateContextData = result.heartRateContextData
 
         do {
             try rebuildDailyActivityRecords(

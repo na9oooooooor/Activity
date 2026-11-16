@@ -52,6 +52,10 @@ final class WorkoutBackgroundDelegate: NSObject, UIApplicationDelegate {
             )
 
             let after = try? repository.loadDashboardInput(now: now)
+            let newlyMetTargets = meetsTargets(before) == false && meetsTargets(after) == true
+            if newlyMetTargets {
+                CompletionCelebration.reset()
+            }
             if let after {
                 dashboard.applyObservedInput(after)
             }
@@ -59,7 +63,7 @@ final class WorkoutBackgroundDelegate: NSObject, UIApplicationDelegate {
             await WorkoutNotificationService().notifyAboutNewWorkouts(
                 count: result.insertedCount,
                 strengthLogged: result.insertedStrengthCount > 0,
-                newlyMetTargets: meetsTargets(before) == false && meetsTargets(after) == true
+                newlyMetTargets: newlyMetTargets
             )
 
             await updateSmartReminder()

@@ -1,12 +1,14 @@
 import SwiftUI
 import UIKit
+import AVFAudio
 
 struct RiverStatusScene: View {
     let aerobicProgress: Double
     let strengthProgress: Double
     let recommendationReason: DecisionReason
     let recordState: RecordState
-
+    let canCelebrate: Bool
+    
     @Environment(\.layoutDirection)
     private var layoutDirection
 
@@ -16,6 +18,19 @@ struct RiverStatusScene: View {
     @Environment(\.colorScheme)
     private var colorScheme
 
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var completionPlayer: AVAudioPlayer?
+    
+    @State private var revealedStoneCount: Int?
+
+    private var activeCompletion: Bool? {
+        guard scenePhase == .active,
+              recordState == .current,
+              !AppRuntime.isScreenshotMode else { return nil }
+        if targetsCovered && !canCelebrate { return nil }
+        return targetsCovered
+    }
+    
     private let stonePositions: [CGFloat] = [
         0.14,
         0.28,
@@ -120,7 +135,9 @@ struct RiverStatusScene: View {
                     x: width / 2,
                     y: waterY
                 )
-                let crossedCount = targetsCovered ? stonePositions.count : currentStoneIndex
+                let crossedCount = targetsCovered
+                    ? (revealedStoneCount ?? stonePositions.count)
+                    : currentStoneIndex
                 let stonesWidth = width * 0.70
 
                 ForEach(0..<crossedCount, id: \.self) { index in
@@ -137,6 +154,7 @@ struct RiverStatusScene: View {
                             x: width * 0.42 + stonesWidth * (center - 0.5),
                             y: waterY + 8 + stonesWidth * 0.041
                         )
+                        .transition(.opacity)
                         .accessibilityHidden(true)
                 }
                 Image("river_stones")
@@ -172,6 +190,7 @@ struct RiverStatusScene: View {
                         x: width - shoreWidth * (targetsCovered ? 0.47 : 0.24),
                         y: waterY - shoreHeight * (targetsCovered ? 0.14 : 0.48)
                     )
+                    .opacity(targetsCovered && revealedStoneCount != nil ? 0 : 1)
                     .transition(.opacity)
                     .accessibilityHidden(true)
 
@@ -198,6 +217,9 @@ struct RiverStatusScene: View {
             .clipped()
         }
         .frame(height: 190)
+        .task(id: activeCompletion) {
+            await revealCompletion()
+        }
         .animation(
             reduceMotion
                 ? nil
@@ -216,6 +238,53 @@ struct RiverStatusScene: View {
         .accessibilityLabel(
             accessibilityDescription
         )
+    }
+    private func playCompletionSound() {
+        guard activeCompletion == true,
+              !CompletionCelebration.soundHandled,
+              let url = Bundle.main.url(forResource: "targets_met", withExtension: "wav"),
+              let player = try? AVAudioPlayer(contentsOf: url),
+              player.play() else { return }
+
+        CompletionCelebration.soundHandled = true
+        completionPlayer = player
+    }
+    
+    private func revealCompletion() async {
+        guard let complete = activeCompletion else { return }
+
+        if !complete {
+            CompletionCelebration.reset()
+            return
+        }
+
+        guard !CompletionCelebration.revealPlayed else { return }
+        CompletionCelebration.revealPlayed = true
+
+        guard !reduceMotion else {
+            playCompletionSound()
+            return
+        }
+
+        revealedStoneCount = 0
+        defer { revealedStoneCount = nil }
+
+        do {
+            for index in stonePositions.indices {
+                try await Task.sleep(for: .milliseconds(140))
+                withAnimation(.easeOut(duration: 0.2)) {
+                    revealedStoneCount = index + 1
+                }
+            }
+
+            try await Task.sleep(for: .milliseconds(160))
+            withAnimation(.easeOut(duration: 0.25)) {
+                revealedStoneCount = nil
+            }
+            playCompletionSound()
+        } catch {
+            return
+        }
     }
 
     private func skyLayer(

@@ -273,7 +273,17 @@ struct WorkoutDetailView: View {
                     }
                     .activityCard()
                 }
-
+                if workout.workoutRole.includesAerobic,
+                   let data = workout.heartRateContextData,
+                   let context = try? JSONDecoder().decode(
+                       WorkoutHeartRateContext.self,
+                       from: data
+                   ) {
+                    WorkoutHeartRateContextView(
+                        context: context,
+                        isAdjusted: workout.intensitySourceRawValue == "userReviewed"
+                    )
+                }
                 LabeledContent(
                     "Recorded by",
                     value: wasCreatedByThisApp ? "Enough" : workout.sourceName

@@ -301,6 +301,7 @@ struct HealthKitWorkoutValue: Sendable {
     let averageMETs: Double?
     let heartRateIntervals: [WorkoutHeartRateInterval]
     let activePeriods: [DateInterval]
+    var heartRateContext: WorkoutHeartRateContext? = nil
     let manualRole: WorkoutRole?
     let manualModerateMinutes: Double?
     let manualVigorousMinutes: Double?

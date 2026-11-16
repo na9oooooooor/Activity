@@ -11,7 +11,8 @@ struct AutomaticIntensityResult: Sendable {
     let vigorousMinutes: Double?
     let sourceRawValue: String
     var timelineData: Data? = nil
-
+    var heartRateContextData: Data? = nil
+    
     static let unavailable =
         AutomaticIntensityResult(
             moderateMinutes: nil,
@@ -89,7 +90,13 @@ enum AutomaticIntensityClassifier {
             if met >= 2, heartRateIndex < heartRate.count,
                heartRate[heartRateIndex].time.start <= start {
                 usedHeartRate = true
-                band = heartRate[heartRateIndex].band
+                let heartRateBand = heartRate[heartRateIndex].band
+
+                if met >= 3 && heartRateBand == .belowModerate {
+                    band = .moderate
+                } else {
+                    band = heartRateBand
+                }
             } else if met >= 6 {
                 band = .vigorous
             } else if met >= 3 {
@@ -126,7 +133,12 @@ enum AutomaticIntensityClassifier {
                 moderateMinutes: moderateSeconds * scale / 60,
                 vigorousMinutes: vigorousSeconds * scale / 60,
                 sourceRawValue: usedHeartRate ? "heartRateReserve" : "physicalEffort",
-                timelineData: try? JSONEncoder().encode(timeline)
+                timelineData: try? JSONEncoder().encode(timeline),
+                heartRateContextData: usedHeartRate
+                    ? workout.heartRateContext.flatMap {
+                        try? JSONEncoder().encode($0)
+                    }
+                    : nil
             )
         }
 
