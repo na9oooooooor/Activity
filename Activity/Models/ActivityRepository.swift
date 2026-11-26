@@ -2,6 +2,7 @@
 
 import Foundation
 import SwiftData
+import OSLog
 
 nonisolated struct ActivityStripWorkout: Identifiable, Sendable {
     let id: String
@@ -380,34 +381,38 @@ final class ActivityRepository {
                         == .manualEntry
 
                 let keepUserIntensityOverride =
-                    existing.intensitySourceRawValue
-                        == "userReviewed"
+                    existing.intensitySourceRawValue == "userReviewed"
+
+                let hasSavedHeartRate =
+                    existing.intensitySourceRawValue == "heartRateReserve"
+                    || existing.heartRateContextData != nil
+
+                let keepSavedHeartRate =
+                    incoming.manualRole == nil
+                    && effectiveRole.includesAerobic
+                    && hasSavedHeartRate
+                    && effectiveIntensity.sourceRawValue != "heartRateReserve"
 
                 if !keepOlderLocalManualEntry {
-                    existing.intensityTimelineData = effectiveIntensity.timelineData
-                    existing.heartRateContextData = effectiveIntensity.heartRateContextData
-                    existing.workoutRole =
-                        effectiveRole
+                    if !keepSavedHeartRate {
+                        existing.intensityTimelineData = effectiveIntensity.timelineData
+                        existing.heartRateContextData = effectiveIntensity.heartRateContextData
+                    }
 
-                    existing.workoutRoleSource =
-                        effectiveRoleSource
+                    existing.workoutRole = effectiveRole
+                    existing.workoutRoleSource = effectiveRoleSource
 
                     if !effectiveRole.includesAerobic {
                         existing.moderateMinutes = nil
                         existing.vigorousMinutes = nil
-                        existing.intensitySourceRawValue =
-                            "notApplicable"
-                    } else if !keepUserIntensityOverride {
-                        existing.moderateMinutes =
-                            effectiveIntensity.moderateMinutes
-
-                        existing.vigorousMinutes =
-                            effectiveIntensity.vigorousMinutes
-
-                        existing.intensitySourceRawValue =
-                            effectiveIntensity.sourceRawValue
+                        existing.intensitySourceRawValue = "notApplicable"
+                    } else if !keepUserIntensityOverride && !keepSavedHeartRate {
+                        existing.moderateMinutes = effectiveIntensity.moderateMinutes
+                        existing.vigorousMinutes = effectiveIntensity.vigorousMinutes
+                        existing.intensitySourceRawValue = effectiveIntensity.sourceRawValue
                     }
                 }
+
 
                 updatedCount += 1
             } else {

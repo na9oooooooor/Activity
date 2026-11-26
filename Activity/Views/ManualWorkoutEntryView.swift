@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import HealthKit
+import TelemetryDeck
 
 struct ManualWorkoutEntryView: View {
     @Environment(\.dismiss)
@@ -333,7 +334,7 @@ struct ManualWorkoutEntryView: View {
                 vigorousMinutes:
                     values.vigorous
             )
-
+            TelemetryDeck.signal("Workout.ManualSaveSucceeded")
             onSaved()
             dismiss()
         } catch {

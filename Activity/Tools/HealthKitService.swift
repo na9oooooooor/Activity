@@ -1,6 +1,7 @@
 import Foundation
 import HealthKit
 import Observation
+import TelemetryDeck
 
 private enum ManualWorkoutMetadataKey {
     static let role =
@@ -847,7 +848,7 @@ final class HealthKitService {
             let movement = try await fetchDailyMovement(using: plan)
             try repository.applyDailyMovement(movement, calculatedAt: now)
         }
-  
+        TelemetryDeck.signal("WorkoutSync.Completed")
         return result
     }
 

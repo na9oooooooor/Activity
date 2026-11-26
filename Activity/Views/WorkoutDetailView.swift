@@ -46,7 +46,7 @@ struct WorkoutDetailView: View {
         case "userReviewed":
             return AppLanguage.localized("Adjusted by you.")
         case "heartRateReserve":
-            return AppLanguage.localized("Estimated using heart rate and movement.")
+            return AppLanguage.localized("Estimated from heart-rate thresholds.")
         case "physicalEffort":
             return AppLanguage.localized("Detected from Apple Watch effort.")
         case "averageMETs":

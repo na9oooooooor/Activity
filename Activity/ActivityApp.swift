@@ -1,8 +1,12 @@
 import SwiftUI
 import SwiftData
+import TelemetryDeck
 
 @main
 struct ActivityHealthApp: App {
+    init() {
+        TelemetryDeck.initialize(config: .init(appID: "D11E1653-7DE6-4BD2-A095-7FFA3D8435A1"))
+    }
     @AppStorage(AppLanguage.storageKey)
     private var language: AppLanguage = .system
 

@@ -1,4 +1,5 @@
 import Foundation
+import HealthKit
 
 nonisolated struct WorkoutIntensitySegment: Codable, Sendable {
     let startOffset: TimeInterval
@@ -37,12 +38,13 @@ enum AutomaticIntensityClassifier {
         }
 
         let duration = min(workout.recordedDurationMinutes, activeMinutes)
-        let effort = workout.physicalEffortSamples.filter {
+        let heartRate = workout.heartRateIntervals
+        let useHeartRate = !heartRate.isEmpty
+        let effort = useHeartRate ? [] : workout.physicalEffortSamples.filter {
             $0.metabolicEquivalent.isFinite
                 && $0.metabolicEquivalent >= 0
                 && $0.startDate < $0.endDate
         }.sorted { $0.startDate < $1.startDate }
-        let heartRate = workout.heartRateIntervals
 
         var dates = workout.activePeriods.flatMap { [$0.start, $0.end] }
         dates += effort.flatMap { [$0.startDate, $0.endDate] }
@@ -53,8 +55,6 @@ enum AutomaticIntensityClassifier {
         var heartRateIndex = 0
         var moderateSeconds = 0.0
         var vigorousSeconds = 0.0
-        var hasTimedEffort = false
-        var usedHeartRate = false
         var timeline: [WorkoutIntensitySegment] = []
 
         for (start, end) in zip(boundaries, boundaries.dropFirst()) {
@@ -64,46 +64,41 @@ enum AutomaticIntensityClassifier {
                 continue
             }
 
-            while effortIndex < effort.count,
-                  effort[effortIndex].endDate <= start {
-                effortIndex += 1
-            }
-
-            guard effortIndex < effort.count,
-                  effort[effortIndex].startDate <= start
-            else {
-                continue
-            }
-
-            hasTimedEffort = true
-            let met = effort[effortIndex].metabolicEquivalent
+            let band: RelativeIntensityBand
             let seconds = end.timeIntervalSince(start)
 
-            while heartRateIndex < heartRate.count,
-                  heartRate[heartRateIndex].time.end <= start {
-                heartRateIndex += 1
-            }
-            
+            if useHeartRate {
+                while heartRateIndex < heartRate.count,
+                      heartRate[heartRateIndex].time.end <= start {
+                    heartRateIndex += 1
+                }
+                guard heartRateIndex < heartRate.count,
+                      heartRate[heartRateIndex].time.start <= start
+                else {
+                    continue
+                }
+                band = heartRate[heartRateIndex].band
+            } else {
+                while effortIndex < effort.count,
+                      effort[effortIndex].endDate <= start {
+                    effortIndex += 1
+                }
+                guard effortIndex < effort.count,
+                      effort[effortIndex].startDate <= start
+                else {
+                    continue
+                }
 
-            let band: RelativeIntensityBand
-
-            if met >= 2, heartRateIndex < heartRate.count,
-               heartRate[heartRateIndex].time.start <= start {
-                usedHeartRate = true
-                let heartRateBand = heartRate[heartRateIndex].band
-
-                if met >= 3 && heartRateBand == .belowModerate {
+                let met = effort[effortIndex].metabolicEquivalent
+                if met >= 6 {
+                    band = .vigorous
+                } else if met >= 3 {
                     band = .moderate
                 } else {
-                    band = heartRateBand
+                    band = .belowModerate
                 }
-            } else if met >= 6 {
-                band = .vigorous
-            } else if met >= 3 {
-                band = .moderate
-            } else {
-                band = .belowModerate
             }
+
 
             switch band {
             case .vigorous: vigorousSeconds += seconds
@@ -126,15 +121,15 @@ enum AutomaticIntensityClassifier {
             }
         }
 
-        if hasTimedEffort {
+        if !timeline.isEmpty {
             let scale = duration / activeMinutes
 
             return AutomaticIntensityResult(
                 moderateMinutes: moderateSeconds * scale / 60,
                 vigorousMinutes: vigorousSeconds * scale / 60,
-                sourceRawValue: usedHeartRate ? "heartRateReserve" : "physicalEffort",
+                sourceRawValue: useHeartRate ? "heartRateReserve" : "physicalEffort",
                 timelineData: try? JSONEncoder().encode(timeline),
-                heartRateContextData: usedHeartRate
+                heartRateContextData: useHeartRate
                     ? workout.heartRateContext.flatMap {
                         try? JSONEncoder().encode($0)
                     }
@@ -142,9 +137,11 @@ enum AutomaticIntensityClassifier {
             )
         }
 
+        let isWalking = workout.activityTypeRawValue == Int(HKWorkoutActivityType.walking.rawValue)
         let average = classifyAverageMETs(
             workout.averageMETs,
-            durationMinutes: duration
+            durationMinutes: duration,
+            allowsVigorous: !isWalking
         )
         if average.moderateMinutes != nil || average.vigorousMinutes != nil {
             return average
@@ -159,7 +156,8 @@ enum AutomaticIntensityClassifier {
 
     private static func classifyAverageMETs(
         _ averageMETs: Double?,
-        durationMinutes: Double
+        durationMinutes: Double,
+        allowsVigorous: Bool
     ) -> AutomaticIntensityResult {
         guard let averageMETs,
               averageMETs.isFinite,
@@ -169,7 +167,7 @@ enum AutomaticIntensityClassifier {
             return .unavailable
         }
 
-        if averageMETs >= 6 {
+        if allowsVigorous && averageMETs >= 6 {
             return AutomaticIntensityResult(
                 moderateMinutes: 0,
                 vigorousMinutes: durationMinutes,

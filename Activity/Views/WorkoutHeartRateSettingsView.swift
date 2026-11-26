@@ -340,8 +340,8 @@ struct WorkoutHeartRateSettingsView: View {
             forKey: WorkoutIntensityPreferences.heartRateModeKey
         )
 
+        dismiss()
         await onSaved()
         isSaving = false
-        dismiss()
     }
 }

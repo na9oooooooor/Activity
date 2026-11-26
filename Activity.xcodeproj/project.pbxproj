@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		7077DB4930B4D57600844E0D /* TelemetryClient in Frameworks */ = {isa = PBXBuildFile; productRef = 7077DB4830B4D57600844E0D /* TelemetryClient */; };
+		7077DB4B30B4D57600844E0D /* TelemetryDeck in Frameworks */ = {isa = PBXBuildFile; productRef = 7077DB4A30B4D57600844E0D /* TelemetryDeck */; };
 		709CEBEB30731D450043737D /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 709CEBEA30731D450043737D /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
@@ -75,6 +77,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				7077DB4930B4D57600844E0D /* TelemetryClient in Frameworks */,
+				7077DB4B30B4D57600844E0D /* TelemetryDeck in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -130,6 +134,8 @@
 			);
 			name = Activity;
 			packageProductDependencies = (
+				7077DB4830B4D57600844E0D /* TelemetryClient */,
+				7077DB4A30B4D57600844E0D /* TelemetryDeck */,
 			);
 			productName = Activity;
 			productReference = 7039562730693EE100825B7D /* Activity.app */;
@@ -187,6 +193,9 @@
 			);
 			mainGroup = 7039561E30693EE100825B7D;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				7077DB4730B4D57600844E0D /* XCRemoteSwiftPackageReference "SwiftSDK" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 7039562830693EE100825B7D /* Products */;
 			projectDirPath = "";
@@ -278,7 +287,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.1;
-				MARKETING_VERSION = 1.6;
+				MARKETING_VERSION = 1.7;
 				PRODUCT_BUNDLE_IDENTIFIER = com.nas.Activityapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -332,7 +341,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.1;
-				MARKETING_VERSION = 1.6;
+				MARKETING_VERSION = 1.7;
 				PRODUCT_BUNDLE_IDENTIFIER = com.nas.Activityapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -548,6 +557,30 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		7077DB4730B4D57600844E0D /* XCRemoteSwiftPackageReference "SwiftSDK" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/TelemetryDeck/SwiftSDK";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.14.2;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		7077DB4830B4D57600844E0D /* TelemetryClient */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7077DB4730B4D57600844E0D /* XCRemoteSwiftPackageReference "SwiftSDK" */;
+			productName = TelemetryClient;
+		};
+		7077DB4A30B4D57600844E0D /* TelemetryDeck */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7077DB4730B4D57600844E0D /* XCRemoteSwiftPackageReference "SwiftSDK" */;
+			productName = TelemetryDeck;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 7039561F30693EE100825B7D /* Project object */;
 }

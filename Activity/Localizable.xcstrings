@@ -2782,12 +2782,12 @@
         }
       }
     },
-    "Estimated using heart rate and movement." : {
+    "Estimated from heart-rate thresholds." : {
       "localizations" : {
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ประเมินจากอัตราการเต้นของหัวใจและการเคลื่อนไหว"
+            "value" : "ประเมินจากเกณฑ์อัตราการเต้นของหัวใจ"
           }
         }
       }
