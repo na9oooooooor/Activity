@@ -49,6 +49,11 @@ enum HealthKitWriteError: LocalizedError {
     }
 }
 
+enum HealthKitImportScope: Hashable {
+    case recentWorkouts
+    case fullHistory
+}
+
 enum HealthKitAccessState: Equatable {
     case unavailable
     case checking
@@ -121,6 +126,11 @@ final class HealthKitService {
             self.accessState = .unavailable
         }
     }
+    
+    private static let workoutCheckDateKey = "lastSuccessfulWorkoutCheck"
+
+    private(set) var lastSuccessfulWorkoutCheck =
+        UserDefaults.standard.object(forKey: HealthKitService.workoutCheckDateKey) as? Date
     
     func startObservingWorkoutChanges(
         onChange:
@@ -786,7 +796,8 @@ final class HealthKitService {
     func importHealthData(
         using repository: ActivityRepository,
         now: Date = .now,
-        includeDailyMovement: Bool = true
+        includeDailyMovement: Bool = true,
+        scope: HealthKitImportScope = .fullHistory
     ) async throws -> WorkoutImportResult {
         while let running = activeImport {
             _ = await running.result
@@ -799,7 +810,8 @@ final class HealthKitService {
             return try await self.performHealthImport(
                 using: repository,
                 now: now,
-                includeDailyMovement: includeDailyMovement
+                includeDailyMovement: includeDailyMovement,
+                scope: scope
             )
         }
 
@@ -810,9 +822,16 @@ final class HealthKitService {
     private func performHealthImport(
         using repository: ActivityRepository,
         now: Date,
-        includeDailyMovement: Bool
+        includeDailyMovement: Bool,
+        scope: HealthKitImportScope
     ) async throws -> WorkoutImportResult {
-        let plan = try repository.healthKitImportPlan(now: now)
+        let plan: HealthKitImportPlan
+        switch scope {
+        case .recentWorkouts:
+            plan = try repository.healthKitImportPlan(completedHistoryDays: 6, now: now)
+        case .fullHistory:
+            plan = try repository.healthKitImportPlan(now: now)
+        }
         let workouts = try await fetchWorkouts(
             from: plan.startDate,
             to: plan.endDate
@@ -848,6 +867,9 @@ final class HealthKitService {
             let movement = try await fetchDailyMovement(using: plan)
             try repository.applyDailyMovement(movement, calculatedAt: now)
         }
+        let completedAt = Date.now
+        lastSuccessfulWorkoutCheck = completedAt
+        UserDefaults.standard.set(completedAt, forKey: Self.workoutCheckDateKey)
         TelemetryDeck.signal("WorkoutSync.Completed")
         return result
     }

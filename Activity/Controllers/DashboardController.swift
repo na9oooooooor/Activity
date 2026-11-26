@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SwiftData
+import WidgetKit
 
 enum DashboardLoadState: Equatable {
     case idle
@@ -43,7 +44,8 @@ final class DashboardController {
     func refresh(
         healthKit: HealthKitService,
         modelContext: ModelContext,
-        now: Date = .now
+        now: Date = .now,
+        scope: HealthKitImportScope = .fullHistory
     ) async {
         state = .loading
 
@@ -53,11 +55,11 @@ final class DashboardController {
                     modelContext: modelContext
                 )
 
-            _ = try await healthKit
-                .importHealthData(
-                    using: repository,
-                    now: now
-                )
+            _ = try await healthKit.importHealthData(
+                using: repository,
+                now: now,
+                scope: scope
+            )
 
             let loadedInput =
                 try repository.loadDashboardInput(
@@ -111,6 +113,20 @@ final class DashboardController {
         _ loadedInput: DashboardInput
     ) {
         input = loadedInput
+        if !AppRuntime.isScreenshotMode {
+            let progress = WidgetProgressSnapshot(
+                aerobicMinutes: loadedInput.snapshot.moderateEquivalentMinutes,
+                aerobicTargetMinutes: loadedInput.targets.aerobicMinimumMinutes,
+                strengthDays: loadedInput.snapshot.strengthDays,
+                strengthTargetDays: loadedInput.targets.strengthMinimumDays,
+                validUntil: loadedInput.windowExpiresAt,
+                rollovers: loadedInput.widgetRollovers
+            )
+
+            if progress.saveIfChanged() {
+                WidgetCenter.shared.reloadTimelines(ofKind: WidgetProgressSnapshot.kind)
+            }
+        }
 
         let configuration =
             ActivityRuleConfiguration.using(

@@ -11,10 +11,7 @@ struct OnboardingView: View {
     let onCompleted: () -> Void
 
     @State private var page = 0
-
-
     @State private var isFinishing = false
-
     @State private var errorMessage:
         String?
 

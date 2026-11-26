@@ -56,7 +56,8 @@ struct DashboardInput {
     let analysisTimeZoneIdentifier: String
     let windowStart: Date
     let windowEnd: Date
-}
+    let windowExpiresAt: Date
+    let widgetRollovers: [WidgetProgressSnapshot.Rollover]}
 
 enum ActivityRepositoryError: Error {
     case unableToCreateDateWindow
@@ -1121,6 +1122,19 @@ final class ActivityRepository {
             reportsLowMovement:
                 storedCheckIn?.reportsLowMovement ?? false
         )
+        
+        let widgetRollovers = WidgetProgressSnapshot.makeRollovers(
+            days: records.map {
+                (
+                    start: $0.dayStart,
+                    aerobicMinutes: $0.guidelineModerateEquivalentMinutes,
+                    isStrengthDay: $0.isStrengthDay
+                )
+            },
+            todayStart: todayStart,
+            calendar: calendar,
+            activityDayStartHour: settings.activityDayStartHour
+        )
 
         return DashboardInput(
             snapshot: snapshot,
@@ -1136,7 +1150,9 @@ final class ActivityRepository {
             analysisTimeZoneIdentifier:
                 settings.analysisTimeZoneIdentifier,
             windowStart: windowStart,
-            windowEnd: now
+            windowEnd: now,
+            windowExpiresAt: widgetRollovers.first?.date ?? tomorrowStart,
+            widgetRollovers: widgetRollovers
         )
     }
 

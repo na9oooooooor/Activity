@@ -21,6 +21,8 @@ struct TodayDashboardView: View {
     let onShowExplanation: () -> Void
     let onShowSettings: () -> Void
     let onShowPaywall: () -> Void
+    let lastSuccessfulWorkoutCheck: Date?
+    @State private var isRefreshingWorkouts = false
     let onRefresh: () async -> Void
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize)
@@ -133,6 +135,7 @@ struct TodayDashboardView: View {
             ActivityTheme.background
                 .ignoresSafeArea()
         )
+        
         .refreshable {
             await onRefresh()
         }
@@ -998,20 +1001,34 @@ struct TodayDashboardView: View {
     // MARK: - Footer
 
     private var updateFooter: some View {
-        HStack(spacing: 12) {
-            Label {
-                Text(
-                    """
-                    Updated \(input.windowEnd.formatted(
-                        Date.FormatStyle(date: .omitted, time: .shortened).locale(locale)
-                    ))
-                    """
-                )
-            } icon: {
-                Image(systemName: "arrow.clockwise")
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                isRefreshingWorkouts = true
+                Task {
+                    defer { isRefreshingWorkouts = false }
+                    await onRefresh()
+                }
+            } label: {
+                Label {
+                    Text("Refresh workouts")
+                } icon: {
+                    if isRefreshingWorkouts {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                }
             }
+            .buttonStyle(.bordered)
+            .tint(ActivityTheme.accent)
+            .disabled(isRefreshingWorkouts)
 
-            Spacer()
+            if let lastSuccessfulWorkoutCheck {
+                let checkedAt = lastSuccessfulWorkoutCheck.formatted(
+                    Date.FormatStyle(date: .abbreviated, time: .shortened).locale(locale)
+                )
+                Text("Last checked \(checkedAt)")
+            }
 
             if input.usesCustomActivityTargets {
                 Label(

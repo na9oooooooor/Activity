@@ -15,7 +15,11 @@ struct ContentView: View {
     @State private var showingExplanation = false
     @State private var selectedTab: AppTab = .today
     @State private var showingSettings = false
-    @State private var intensitySettingsRefreshPending = false
+    @State private var dashboardRefreshTask: Task<Void, Never>?
+    @State private var pendingDashboardRefreshes: Set<HealthKitImportScope> = []
+    @State private var showingWidgetIntroduction = false
+    @AppStorage("enough.hasSeenWidgetIntroduction.1_8")
+    private var hasSeenWidgetIntroduction = false
     private let supportEmail = "alali.nasx@gmail.com"
     @State private var showingSettingsPaywall = false
     @State private var purchases = PurchaseManager()
@@ -87,6 +91,10 @@ struct ContentView: View {
         }
         .tint(ActivityTheme.accent)
         .stableTabBar()
+        .onOpenURL { url in
+            guard url.scheme == "enough", url.host == "today" else { return }
+            selectedTab = .today
+        }
         .onChange(
             of: dashboard.assessment
         ) { oldAssessment, newAssessment in
@@ -125,7 +133,7 @@ struct ContentView: View {
         .task {
             if savedSettings.first?
                 .hasCompletedOnboarding == true {
-
+                presentWidgetIntroductionIfNeeded()
                 ReviewPromptManager
                     .recordUseDay()
             }
@@ -205,8 +213,8 @@ struct ContentView: View {
             }
         }
         .fullScreenCover(
-            isPresented:
-                onboardingPresented
+            isPresented: onboardingPresented,
+            onDismiss: presentWidgetIntroductionIfNeeded
         ) {
             OnboardingView(
                 healthKit: healthKit
@@ -216,6 +224,13 @@ struct ContentView: View {
                     startWorkoutObservation()
                 }
             }
+        }
+        .sheet(isPresented: $showingWidgetIntroduction, onDismiss: {
+            hasSeenWidgetIntroduction = true
+        }) {
+            WidgetIntroductionView()
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
         }
         .sheet(
             isPresented:
@@ -456,6 +471,7 @@ struct ContentView: View {
               !showingSettings,
               !showingSettingsPaywall,
               !showingTodayPaywall,
+              !showingWidgetIntroduction,
               !showingExplanation
         else {
             return
@@ -479,6 +495,7 @@ struct ContentView: View {
               !showingSettings,
               !showingSettingsPaywall,
               !showingTodayPaywall,
+              !showingWidgetIntroduction,
               !showingExplanation
         else {
             reviewRequestPending = false
@@ -665,6 +682,7 @@ struct ContentView: View {
                             && !showingSettings
                             && !showingExplanation
                             && !showingTodayPaywall
+                            && !showingWidgetIntroduction
                             && !onboardingPresented.wrappedValue,
                         hasPlusAccess:
                             purchases.hasPlusAccess,
@@ -681,9 +699,13 @@ struct ContentView: View {
                         onShowPaywall: {
                             showingTodayPaywall = true
                         },
+                        lastSuccessfulWorkoutCheck: AppRuntime.isScreenshotMode
+                            ? input.windowEnd
+                            : healthKit.lastSuccessfulWorkoutCheck,
                         onRefresh: {
-                            await refreshDashboard()
+                            await refreshDashboard(scope: .recentWorkouts)
                         }
+                        
         
                     )
                 } else if let errorMessage =
@@ -1059,7 +1081,6 @@ struct ContentView: View {
                         WorkoutHeartRateSettingsView(
                             healthKit: healthKit,
                             onSaved: {
-                                intensitySettingsRefreshPending = true
                                 await refreshDashboard()
                             }
                         )
@@ -1122,6 +1143,11 @@ struct ContentView: View {
                     }
                 }
                 Section("About") {
+                    NavigationLink {
+                        WidgetIntroductionView()
+                    } label: {
+                        Label("Add the Enough widget", systemImage: "square.grid.2x2")
+                    }
                     NavigationLink {
                         HowEnoughWorksView()
                     } label: {
@@ -1212,6 +1238,14 @@ struct ContentView: View {
 
 
     // MARK: - Actions
+    private func presentWidgetIntroductionIfNeeded() {
+        guard !AppRuntime.isScreenshotMode,
+              !hasSeenWidgetIntroduction,
+              savedSettings.first?.hasCompletedOnboarding == true
+        else { return }
+
+        showingWidgetIntroduction = true
+    }
 
     private func prepareDashboard() async {
         if AppRuntime.isScreenshotMode {
@@ -1250,39 +1284,53 @@ struct ContentView: View {
         startWorkoutObservation()
     }
 
-    private func refreshDashboard() async {
+    private func refreshDashboard(scope: HealthKitImportScope = .fullHistory) async {
         if AppRuntime.isScreenshotMode {
-            dashboard.loadStoredData(
-                modelContext: modelContext,
-                now: AppRuntime.now
-            )
-
-            return
-        }
-        guard !dashboard.state.isLoading
-        else {
-            return
-        }
-        guard healthKit.accessState
-            == .requestFinished
-        else {
-            dashboard.loadStoredData(
-                modelContext: modelContext
-            )
-
+            dashboard.loadStoredData(modelContext: modelContext, now: AppRuntime.now)
             return
         }
 
-        intensitySettingsRefreshPending = false
+        pendingDashboardRefreshes.insert(scope)
 
-        await dashboard.refresh(
-            healthKit: healthKit,
-            modelContext: modelContext
-        )
-
-        if intensitySettingsRefreshPending {
-            await refreshDashboard()
+        if let running = dashboardRefreshTask {
+            await running.value
+            return
         }
+
+        let task = Task { @MainActor in
+            defer {
+                pendingDashboardRefreshes.removeAll()
+                dashboardRefreshTask = nil
+            }
+
+            while !pendingDashboardRefreshes.isEmpty {
+                let nextScope: HealthKitImportScope =
+                    pendingDashboardRefreshes.contains(.recentWorkouts)
+                    ? .recentWorkouts
+                    : .fullHistory
+                pendingDashboardRefreshes.remove(nextScope)
+
+                if healthKit.accessState != .requestFinished {
+                    await healthKit.refreshAccessState()
+                }
+
+                guard healthKit.accessState == .requestFinished else {
+                    if dashboard.input == nil {
+                        dashboard.loadStoredData(modelContext: modelContext)
+                    }
+                    return
+                }
+
+                await dashboard.refresh(
+                    healthKit: healthKit,
+                    modelContext: modelContext,
+                    scope: nextScope
+                )
+            }
+        }
+
+        dashboardRefreshTask = task
+        await task.value
     }
 
     // MARK: - Formatting
