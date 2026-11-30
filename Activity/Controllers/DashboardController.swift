@@ -104,9 +104,11 @@ final class DashboardController {
     }
 
     func applyObservedInput(_ input: DashboardInput) {
-        guard !state.isLoading else { return }
         apply(input)
-        state = .ready
+
+        if !state.isLoading {
+            state = .ready
+        }
     }
 
     private func apply(

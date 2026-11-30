@@ -2,6 +2,7 @@ import Foundation
 import HealthKit
 import Observation
 import TelemetryDeck
+import OSLog
 
 private enum ManualWorkoutMetadataKey {
     static let role =
@@ -807,6 +808,9 @@ final class HealthKitService {
 
         let task = Task {
             defer { self.activeImport = nil }
+            
+
+            
             return try await self.performHealthImport(
                 using: repository,
                 now: now,
@@ -870,6 +874,9 @@ final class HealthKitService {
         let completedAt = Date.now
         lastSuccessfulWorkoutCheck = completedAt
         UserDefaults.standard.set(completedAt, forKey: Self.workoutCheckDateKey)
+        
+
+        
         TelemetryDeck.signal("WorkoutSync.Completed")
         return result
     }
@@ -1485,5 +1492,6 @@ final class HealthKitService {
             ? max(0, value)
             : nil
     }
+    
 }
 

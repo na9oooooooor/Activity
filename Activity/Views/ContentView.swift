@@ -131,19 +131,17 @@ struct ContentView: View {
             }
         }
         .task {
-            if savedSettings.first?
-                .hasCompletedOnboarding == true {
+            if savedSettings.first?.hasCompletedOnboarding == true {
                 presentWidgetIntroductionIfNeeded()
-                ReviewPromptManager
-                    .recordUseDay()
             }
 
-            await prepareDashboard()
-            startWorkoutObservation()
-            await updateSmartReminder()
+            if AppRuntime.isScreenshotMode || onboardingPresented.wrappedValue {
+                await prepareDashboard()
+                await updateSmartReminder()
+            }
+
             if AppRuntime.isScreenshotMode,
                AppRuntime.screenshotScenario == .paywall {
-
                 showingTodayPaywall = true
             }
         }
@@ -168,26 +166,23 @@ struct ContentView: View {
                 await updateSmartReminder()
             }
         }
-        .onChange(
-            of: scenePhase
-        ) { _, newPhase in
-            guard newPhase == .active,
-                  savedSettings.first?
-                    .hasCompletedOnboarding
-                    == true
-                    
-            else {
-                return
-            }
-            
+        .onChange(of: scenePhase, initial: true) { oldPhase, newPhase in
+            guard !AppRuntime.isScreenshotMode,
+                  newPhase == .active,
+                  savedSettings.first?.hasCompletedOnboarding == true
+            else { return }
+
             ReviewPromptManager.recordUseDay()
 
             Task {
-                await purchases
-                    .refreshEntitlements()
-
                 await prepareDashboard()
-                startWorkoutObservation()
+                await updateSmartReminder()
+            }
+
+            if oldPhase != newPhase {
+                Task {
+                    await purchases.refreshEntitlements()
+                }
             }
         }
         .sheet(
@@ -220,7 +215,7 @@ struct ContentView: View {
                 healthKit: healthKit
             ) {
                 Task {
-                    await prepareDashboard()
+                    await prepareDashboard(scope: .fullHistory)
                     startWorkoutObservation()
                 }
             }
@@ -1247,7 +1242,7 @@ struct ContentView: View {
         showingWidgetIntroduction = true
     }
 
-    private func prepareDashboard() async {
+    private func prepareDashboard(scope: HealthKitImportScope = .recentWorkouts) async {
         if AppRuntime.isScreenshotMode {
             dashboard.loadStoredData(
                 modelContext: modelContext,
@@ -1265,7 +1260,7 @@ struct ContentView: View {
 
         if scenePhase == .active,
            healthKit.accessState == .requestFinished {
-            await refreshDashboard()
+            await refreshDashboard(scope: scope)
         } else {
             dashboard.loadStoredData(modelContext: modelContext)
         }

@@ -31,14 +31,7 @@ enum PlusAppIconManager {
             .setAlternateIconName(
                 requiredIconName
             ) { error in
-                #if DEBUG
-                if let error {
-                    print(
-                        "APP ICON ERROR:",
-                        error.localizedDescription
-                    )
-                }
-                #endif
+                
             }
     }
 }

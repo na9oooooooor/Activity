@@ -48,7 +48,8 @@ final class WorkoutBackgroundDelegate: NSObject, UIApplicationDelegate {
             let result = try await healthKit.importHealthData(
                 using: repository,
                 now: now,
-                includeDailyMovement: false
+                includeDailyMovement: false,
+                scope: .recentWorkouts
             )
 
             let after = try? repository.loadDashboardInput(now: now)
@@ -60,13 +61,13 @@ final class WorkoutBackgroundDelegate: NSObject, UIApplicationDelegate {
                 dashboard.applyObservedInput(after)
             }
 
-            await WorkoutNotificationService().notifyAboutNewWorkouts(
+            async let workoutNotification: Void = WorkoutNotificationService().notifyAboutNewWorkouts(
                 count: result.insertedCount,
                 strengthLogged: result.insertedStrengthCount > 0,
                 newlyMetTargets: newlyMetTargets
             )
-
-            await updateSmartReminder()
+            async let smartReminder: Void = updateSmartReminder()
+            _ = await (workoutNotification, smartReminder)
         } catch {
             Logger(subsystem: Bundle.main.bundleIdentifier ?? "Enough", category: "HealthKit")
                 .error("Background workout import failed. Error code: \((error as NSError).code, privacy: .public)")

@@ -115,9 +115,9 @@ struct WorkoutHeartRateSettingsView: View {
         Form {
             Section {
                 Picker("Calculation", selection: $mode) {
-                    Text("Automatic")
+                    Text("Automatic HRR")
                         .tag(WorkoutHeartRateMode.automatic)
-                    Text("Max & resting HR")
+                    Text("Manual HRR")
                         .tag(WorkoutHeartRateMode.customHeartRates)
                     Text("Custom bpm")
                         .tag(WorkoutHeartRateMode.customThresholds)
@@ -183,7 +183,7 @@ struct WorkoutHeartRateSettingsView: View {
 
             if let profile = previewProfile {
                 Section {
-                    DisclosureGroup("How it’s calculated") {
+                    DisclosureGroup("Heart-rate reserve (HRR)") {
                         LabeledContent(
                             mode == .automatic
                                 ? AppLanguage.localized("Maximum HR (estimated)")
@@ -203,7 +203,11 @@ struct WorkoutHeartRateSettingsView: View {
                         Text("Moderate starts at resting HR plus 40% of heart-rate reserve. Vigorous starts at resting HR plus 60%.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
-
+                     
+                        Text("Enough estimates intensity from heart rate. A lab exercise test can measure oxygen use directly.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        
                         if mode == .automatic {
                             Text("Maximum HR uses 208 − 0.7 × age. Resting HR uses the median of daily readings from the previous 28 days.")
                                 .font(.footnote)

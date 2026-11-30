@@ -11,7 +11,7 @@ struct OnboardingView: View {
     let onCompleted: () -> Void
 
     @State private var page = 0
-    @State private var isFinishing = false
+    @State private var isWorking = false
     @State private var errorMessage:
         String?
 
@@ -38,10 +38,10 @@ struct OnboardingView: View {
                                 introductionPage
 
                             case 1:
-                                rollingWeekPage
+                                appleHealthPage
 
                             default:
-                                appleHealthPage
+                                rollingWeekPage
                             }
                         }
                         .frame(
@@ -466,10 +466,10 @@ struct OnboardingView: View {
             .font(.footnote)
             .foregroundStyle(.secondary)
             WorkoutBirthYearPicker()
-            if let errorMessage {
-                Text(errorMessage)
+            if healthKit.accessState == .unavailable {
+                Text("Apple Health is unavailable on this device.")
                     .font(.footnote)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -483,107 +483,94 @@ struct OnboardingView: View {
             .font(.body.weight(.medium))
     }
     
-    private var bottomNavigation:
-        some View {
+    private var showsHealthConnect: Bool {
+        page == 1
+            && healthKit.accessState != .requestFinished
+            && healthKit.accessState != .unavailable
+    }
 
-        HStack(spacing: 12) {
-            if page > 0 {
-                Button {
-                    withAnimation {
+    private var primaryActionTitle: LocalizedStringKey {
+        if showsHealthConnect { return "Connect Apple Health" }
+        if page == 2 { return "Start" }
+        return "Continue"
+    }
+
+    private var bottomNavigation: some View {
+        VStack(spacing: 10) {
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+
+            HStack(spacing: 12) {
+                if page > 0 {
+                    Button {
+                        errorMessage = nil
                         page -= 1
+                    } label: {
+                        Label("Back", systemImage: "chevron.left")
                     }
-                } label: {
-                    Label(
-                        "Back",
-                        systemImage:
-                            "chevron.left"
-                    )
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
                 }
-                .buttonStyle(.bordered)
+
+                Button {
+                    Task { await advance() }
+                } label: {
+                    Group {
+                        if isWorking {
+                            ProgressView()
+                        } else {
+                            Text(primaryActionTitle)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
                 .controlSize(.large)
             }
 
-            bottomButton
-        }
-    }
-    
-    @ViewBuilder
-    private var bottomButton:
-        some View {
-
-            if page < 2 {
-            Button {
-                withAnimation {
-                    page += 1
+            if showsHealthConnect {
+                Button("Skip for now") {
+                    errorMessage = nil
+                    page = 2
                 }
-            } label: {
-                Text("Continue")
-                    .frame(
-                        maxWidth: .infinity
-                    )
+                .buttonStyle(.plain)
+                .foregroundStyle(ActivityTheme.accent)
+                .padding(.vertical, 8)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-           
-        } else {
-            Button {
-                Task {
-                    await finishOnboarding()
-                }
-            } label: {
-                if isFinishing {
-                    ProgressView()
-                        .frame(
-                            maxWidth: .infinity
-                        )
-                } else {
-                    Text(
-                        healthKit.accessState == .requestFinished
-                            ? LocalizedStringKey("Start")
-                            : LocalizedStringKey("Connect and Start")
-                    )
-                    .frame(
-                        maxWidth: .infinity
-                    )
-                }
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .disabled(isFinishing)
         }
+        .disabled(isWorking)
     }
 
-    private func finishOnboarding() async {
+    private func advance() async {
+        guard !isWorking else { return }
 
-
-        isFinishing = true
+        isWorking = true
         errorMessage = nil
+        defer { isWorking = false }
 
-        await healthKit.refreshAccessState()
-
-        if healthKit.accessState.canRequest {
+        if showsHealthConnect {
             await healthKit.requestReadAccess()
+
+            guard healthKit.accessState == .requestFinished else {
+                errorMessage = healthKit.accessState.message
+                return
+            }
+        }
+
+        if page < 2 {
+            page += 1
+            return
         }
 
         do {
-            let repository =
-                ActivityRepository(
-                    modelContext:
-                        modelContext
-                )
-
-            try repository
-                .completeOnboarding(
-                    ageBand:
-                        .adult18To64
-                )
-
+            let repository = ActivityRepository(modelContext: modelContext)
+            try repository.completeOnboarding(ageBand: .adult18To64)
             onCompleted()
         } catch {
-            errorMessage =
-                error.localizedDescription
+            errorMessage = error.localizedDescription
         }
-
-        isFinishing = false
     }
 }

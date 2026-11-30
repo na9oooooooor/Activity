@@ -25,12 +25,7 @@ struct SevenDayWorkoutChart: View {
                     dayButton(day)
                 }
             }
-            .overlay(alignment: .top) {
-                if days.contains(where: \.hasData), dailyPace > 0 {
-                    paceLine
-                        .offset(y: plotHeight + labelSpace - height(for: dailyPace))
-                }
-            }
+
 
             if let day = days.first(where: { $0.id == selectedDay }), day.hasData {
                 dayDetails(day)
@@ -42,7 +37,6 @@ struct SevenDayWorkoutChart: View {
             ], alignment: .leading, spacing: 8) {
                 legend("Moderate", color: ActivityTheme.accent)
                 legend("Vigorous counts ×2", color: ActivityTheme.caution)
-                legend("Daily pace (goal ÷ 7)", color: ActivityTheme.accent, icon: "minus")
                 legend("Strength", color: ActivityTheme.accent, icon: "dumbbell.fill")
             }
             .font(.caption)
@@ -195,20 +189,7 @@ struct SevenDayWorkoutChart: View {
         .background(ActivityTheme.elevatedSurface, in: RoundedRectangle(cornerRadius: 12))
     }
 
-    private var paceLine: some View {
-        let tint = ActivityTheme.accent.opacity(0.55)
 
-        return Canvas { context, size in
-            let line = Path { path in
-                path.move(to: CGPoint(x: 0, y: 1))
-                path.addLine(to: CGPoint(x: size.width, y: 1))
-            }
-            context.stroke(line, with: .color(tint), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-        }
-        .frame(height: 2)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
 
     private func legend(_ title: LocalizedStringKey, color: Color, icon: String = "square.fill") -> some View {
         Label {
