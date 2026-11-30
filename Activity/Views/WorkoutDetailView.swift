@@ -141,7 +141,7 @@ struct WorkoutDetailView: View {
                 showingIntensityEditor = true
             } label: {
                 HStack {
-                    Text("Intensity")
+                    Text("Adjust Intensity")
                     Spacer()
                     Text(currentIntensity.title)
                         .foregroundStyle(.secondary)
@@ -451,16 +451,38 @@ struct WorkoutDetailView: View {
             NavigationStack {
                 Form {
                     Section {
-                        Picker("Intensity", selection: $intensity) {
-                            ForEach(WorkoutIntensityChoice.allCases) { choice in
-                                Text(choice.title).tag(choice)
-                            }
-                        }
+                        ForEach(WorkoutIntensityChoice.allCases) { choice in
+                            let isSelected = intensity == choice
 
-                        Text(intensity.guidance)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            Button {
+                                intensity = choice
+                            } label: {
+                                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(choice.title)
+                                            .font(.body.weight(.medium))
+
+                                        Text(choice.guidance)
+                                            .font(.footnote)
+                                            .foregroundStyle(.secondary)
+                                    }
+
+                                    Spacer(minLength: 0)
+
+                                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                        .foregroundStyle(isSelected ? ActivityTheme.accent : Color.secondary)
+                                        .accessibilityHidden(true)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(isSelected ? .isSelected : [])
+                        }
+                    } header: {
+                        Text("How hard did it feel?")
                     }
+
 
                     if intensity == .mixed {
                         Section("Mixed workout") {
@@ -508,7 +530,7 @@ struct WorkoutDetailView: View {
                     }
                 }
             }
-            .presentationDetents([.medium, .large])
+            .presentationDetents([.large])
         }
 
         private func formatted(_ value: Double) -> String {

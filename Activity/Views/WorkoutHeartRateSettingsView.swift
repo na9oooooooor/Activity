@@ -127,7 +127,7 @@ struct WorkoutHeartRateSettingsView: View {
                 if !isLoading,
                    mode == .automatic,
                    automaticProfile == nil {
-                    Text("Automatic thresholds need your age and resting HR readings from at least three days in the previous 28 days.")
+                    Text("Automatic thresholds need your age and resting HR readings from at least three days in the previous 30 days.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -209,7 +209,7 @@ struct WorkoutHeartRateSettingsView: View {
                             .foregroundStyle(.secondary)
                         
                         if mode == .automatic {
-                            Text("Maximum HR uses 208 − 0.7 × age. Resting HR uses the median of daily readings from the previous 28 days.")
+                            Text("Maximum HR uses 208 − 0.7 × age. Resting HR uses the average of daily readings from the previous 30 days.")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }

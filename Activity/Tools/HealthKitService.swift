@@ -106,11 +106,13 @@ enum HealthKitAccessState: Equatable {
 @MainActor
 @Observable
 final class HealthKitService {
+    private static let restingHeartRateLookbackDays = 30
     private let healthStore: HKHealthStore
     @ObservationIgnored
     private var activeImport: Task<WorkoutImportResult, Error>?
 
     private let workoutDeletionAnchorKey = "workoutDeletionAnchorV1"
+    private let workoutChangesAnchorKey = "workoutChangesAnchorV2"
     @ObservationIgnored
     private var workoutObserverQuery:
         HKObserverQuery?
@@ -824,89 +826,126 @@ final class HealthKitService {
     }
 
     private func performHealthImport(
-        using repository: ActivityRepository,
-        now: Date,
-        includeDailyMovement: Bool,
-        scope: HealthKitImportScope
-    ) async throws -> WorkoutImportResult {
-        let plan: HealthKitImportPlan
-        switch scope {
-        case .recentWorkouts:
-            plan = try repository.healthKitImportPlan(completedHistoryDays: 6, now: now)
-        case .fullHistory:
-            plan = try repository.healthKitImportPlan(now: now)
-        }
-        let workouts = try await fetchWorkouts(
-            from: plan.startDate,
-            to: plan.endDate
-        )
-
-        let deletions = try? await fetchWorkoutDeletions()
-        let deletedIDs = deletions?.ids ?? []
-
-        let result = try repository.importWorkouts(
-            workouts.filter { !deletedIDs.contains($0.healthKitUUID) },
-            importedAt: now
-        )
-
-        try repository.applyHealthKitWorkoutDeletions(
-            deletedIDs,
-            calculatedAt: now
-        )
-
-        try repository.rebuildDailyActivityRecords(
-            from: plan.startDate,
-            through: now,
-            calculatedAt: now
-        )
-
-        if let deletions {
-            UserDefaults.standard.set(
-                deletions.anchorData,
-                forKey: workoutDeletionAnchorKey
-            )
-        }
-
-        if includeDailyMovement {
-            let movement = try await fetchDailyMovement(using: plan)
-            try repository.applyDailyMovement(movement, calculatedAt: now)
-        }
-        let completedAt = Date.now
-        lastSuccessfulWorkoutCheck = completedAt
-        UserDefaults.standard.set(completedAt, forKey: Self.workoutCheckDateKey)
-        
-
-        
-        TelemetryDeck.signal("WorkoutSync.Completed")
-        return result
-    }
-
-    private func fetchWorkoutDeletions() async throws
-        -> (ids: Set<String>, anchorData: Data) {
-        let anchor = UserDefaults.standard.data(forKey: workoutDeletionAnchorKey)
-            .flatMap { data in
-                try? NSKeyedUnarchiver.unarchivedObject(
-                    ofClass: HKQueryAnchor.self,
-                    from: data
-                )
+            using repository: ActivityRepository,
+            now: Date,
+            includeDailyMovement: Bool,
+            scope: HealthKitImportScope
+        ) async throws -> WorkoutImportResult {
+            let plan: HealthKitImportPlan
+            switch scope {
+            case .recentWorkouts:
+                plan = try repository.healthKitImportPlan(completedHistoryDays: 6, now: now)
+            case .fullHistory:
+                plan = try repository.healthKitImportPlan(now: now)
             }
 
-        let query = HKAnchoredObjectQueryDescriptor<HKWorkout>(
-            predicates: [.workout()],
-            anchor: anchor
-        )
-        let changes = try await query.result(for: healthStore)
+            let changes = try? await fetchWorkoutChanges()
+            let rangeStart = scope == .recentWorkouts && changes?.needsHistoryBackfill == true
+                ? try repository.workoutImportRange(now: now).start
+                : plan.startDate
+            let predicate = HKQuery.predicateForSamples(
+                withStart: rangeStart,
+                end: plan.endDate,
+                options: [.strictStartDate]
+            )
+            let rangeSamples = try await fetchWorkoutSamples(matching: predicate)
 
-        let anchorData = try NSKeyedArchiver.archivedData(
-            withRootObject: changes.newAnchor,
-            requiringSecureCoding: true
-        )
+            let reconciliationSamples: [HKWorkout]
+            if scope == .recentWorkouts, changes != nil {
+                let state = try repository.workoutSyncState()
+                let recentCutoff = now.addingTimeInterval(-24 * 60 * 60)
+                reconciliationSamples = rangeSamples.filter { workout in
+                    let id = workout.uuid.uuidString
+                    if workout.startDate < plan.startDate {
+                        return !state.storedIDs.contains(id)
+                    }
+                    return workout.endDate >= recentCutoff || !state.settledIDs.contains(id)
+                }
+            } else {
+                reconciliationSamples = rangeSamples
+            }
 
-        return (
-            Set(changes.deletedObjects.map { $0.uuid.uuidString }),
-            anchorData
-        )
-    }
+            let deletedIDs = changes?.deletedIDs ?? []
+            let addedSamples = changes?.addedSamples.filter { $0.startDate <= plan.endDate } ?? []
+
+            let uniqueSamples = Dictionary(
+                (reconciliationSamples + addedSamples).lazy
+                    .filter { !deletedIDs.contains($0.uuid.uuidString) }
+                    .map { ($0.uuid, $0) },
+                uniquingKeysWith: { _, latest in latest }
+            )
+            let samples = uniqueSamples.values.sorted { $0.startDate < $1.startDate }
+            let workouts = await makeWorkoutValues(for: samples)
+
+            let result = workouts.isEmpty
+                ? WorkoutImportResult(insertedCount: 0, updatedCount: 0, insertedStrengthCount: 0)
+                : try repository.importWorkouts(workouts, importedAt: now)
+
+            try repository.applyHealthKitWorkoutDeletions(deletedIDs, calculatedAt: now)
+
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: plan.timeZoneIdentifier) ?? .current
+            let olderDays = Set(workouts.lazy.filter { $0.startDate < plan.startDate }.map { workout in
+                repository.activityDayStart(
+                    containing: workout.startDate,
+                    calendar: calendar,
+                    startHour: plan.activityDayStartHour
+                )
+            })
+            for day in olderDays.sorted() {
+                try repository.rebuildDailyActivityRecords(from: day, through: day, calculatedAt: now)
+            }
+            try repository.rebuildDailyActivityRecords(from: plan.startDate, through: now, calculatedAt: now)
+
+            if let changes {
+                UserDefaults.standard.set(changes.anchorData, forKey: workoutChangesAnchorKey)
+            }
+
+            if includeDailyMovement {
+                let movement = try await fetchDailyMovement(using: plan)
+                try repository.applyDailyMovement(movement, calculatedAt: now)
+            }
+            let completedAt = Date.now
+            lastSuccessfulWorkoutCheck = completedAt
+            UserDefaults.standard.set(completedAt, forKey: Self.workoutCheckDateKey)
+
+            TelemetryDeck.signal("WorkoutSync.Completed")
+            return result
+        }
+
+        private struct WorkoutChanges {
+            let addedSamples: [HKWorkout]
+            let deletedIDs: Set<String>
+            let anchorData: Data
+            let needsHistoryBackfill: Bool
+        }
+
+        private func fetchWorkoutChanges() async throws -> WorkoutChanges {
+            let defaults = UserDefaults.standard
+            func readAnchor(forKey key: String) -> HKQueryAnchor? {
+                guard let data = defaults.data(forKey: key) else { return nil }
+                return try? NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: data)
+            }
+
+            let changesAnchor = readAnchor(forKey: workoutChangesAnchorKey)
+            let anchor = changesAnchor ?? readAnchor(forKey: workoutDeletionAnchorKey)
+            let query = HKAnchoredObjectQueryDescriptor<HKWorkout>(
+                predicates: [.workout()],
+                anchor: anchor
+            )
+            let changes = try await query.result(for: healthStore)
+            let anchorData = try NSKeyedArchiver.archivedData(
+                withRootObject: changes.newAnchor,
+                requiringSecureCoding: true
+            )
+
+            return WorkoutChanges(
+                addedSamples: anchor == nil ? [] : changes.addedSamples,
+                deletedIDs: Set(changes.deletedObjects.map { $0.uuid.uuidString }),
+                anchorData: anchorData,
+                needsHistoryBackfill: changesAnchor == nil
+            )
+        }
     
     func deleteManualWorkout(
         healthKitUUID: String
@@ -961,51 +1000,32 @@ final class HealthKitService {
             }
         }
     }
-    
-    func fetchWorkouts(
-        from startDate: Date,
-        to endDate: Date
-    ) async throws -> [HealthKitWorkoutValue] {
-        let predicate = HKQuery.predicateForSamples(
-            withStart: startDate,
-            end: endDate,
-            options: [.strictStartDate]
-        )
-        return try await fetchWorkouts(matching: predicate)
-    }
-
-    func fetchWorkout(
-        healthKitUUID: String
-    ) async throws -> HealthKitWorkoutValue? {
-        guard let uuid = UUID(uuidString: healthKitUUID) else {
-            return nil
-        }
+    func fetchWorkout(healthKitUUID: String) async throws -> HealthKitWorkoutValue? {
+        guard let uuid = UUID(uuidString: healthKitUUID) else { return nil }
 
         let workouts = try await fetchWorkouts(
             matching: HKQuery.predicateForObject(with: uuid)
         )
         return workouts.first
     }
-
-    private func fetchWorkouts(
+    
+    func fetchWorkouts(
         matching predicate: NSPredicate
     ) async throws -> [HealthKitWorkoutValue] {
-        let query =
-            HKSampleQueryDescriptor<HKWorkout>(
-                predicates: [
-                    .workout(predicate)
-                ],
-                sortDescriptors: [
-                    SortDescriptor(
-                        \HKWorkout.startDate,
-                        order: .forward
-                    )
-                ]
-            )
+        let workouts = try await fetchWorkoutSamples(matching: predicate)
+        return await makeWorkoutValues(for: workouts)
+    }
 
-        let workouts = try await query.result(
-            for: healthStore
+    private func fetchWorkoutSamples(matching predicate: NSPredicate) async throws -> [HKWorkout] {
+        let query = HKSampleQueryDescriptor<HKWorkout>(
+            predicates: [.workout(predicate)],
+            sortDescriptors: [SortDescriptor(\HKWorkout.startDate, order: .forward)]
         )
+        return try await query.result(for: healthStore)
+    }
+
+    private func makeWorkoutValues(for workouts: [HKWorkout]) async -> [HealthKitWorkoutValue] {
+        guard !workouts.isEmpty else { return [] }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current
 
@@ -1041,24 +1061,35 @@ final class HealthKitService {
         values.reserveCapacity(workouts.count)
 
         for workout in workouts {
-            let effortSamples =
-                await fetchPhysicalEffort(
-                    for: workout
+            let recordedManualRole = manualRole(from: workout)
+            let averageMETs = averageMETs(for: workout)
+            let heartRateProfile = recordedManualRole == nil
+                ? makeHeartRateProfile(
+                    for: workout.startDate,
+                    birthDate: birthDate,
+                    measuredMaximumHeartRate: measuredMaximumHeartRate,
+                    customRestingHeartRate: customRestingHeartRate,
+                    restingHeartRateByDay: restingHeartRateByDay,
+                    calendar: calendar
                 )
+                : nil
 
-            let averageMETs =
-                averageMETs(for: workout)
-            let heartRateProfile = makeHeartRateProfile(
-                for: workout.startDate,
-                birthDate: birthDate,
-                measuredMaximumHeartRate: measuredMaximumHeartRate,
-                customRestingHeartRate: customRestingHeartRate,
-                restingHeartRateByDay: restingHeartRateByDay,
-                calendar: calendar
-            )
-            let heartRateSamples = heartRateProfile == nil && customThresholds == nil
-                ? []
-                : await fetchWorkoutHeartRate(for: workout)
+            let heartRateIntervals: [WorkoutHeartRateInterval]
+            if recordedManualRole == nil, heartRateProfile != nil || customThresholds != nil {
+                let samples = await fetchWorkoutHeartRate(for: workout)
+                heartRateIntervals = WorkoutHeartRateInterval.make(
+                    for: workout,
+                    profile: heartRateProfile,
+                    samples: samples,
+                    customThresholds: customThresholds
+                )
+            } else {
+                heartRateIntervals = []
+            }
+
+            let effortSamples = recordedManualRole == nil && heartRateIntervals.isEmpty
+                ? await fetchPhysicalEffort(for: workout)
+                : []
             values.append(
                 HealthKitWorkoutValue(
                     healthKitUUID:
@@ -1092,20 +1123,14 @@ final class HealthKitService {
                         effortSamples,
                     averageMETs:
                         averageMETs,
-                    heartRateIntervals: WorkoutHeartRateInterval.make(
-                        for: workout,
-                        profile: heartRateProfile,
-                        samples: heartRateSamples,
-                        customThresholds: customThresholds
-                    ),
+                    heartRateIntervals: heartRateIntervals,
                     activePeriods: WorkoutHeartRateInterval.activePeriods(for: workout),
                     heartRateContext: WorkoutHeartRateContext(
                         profile: heartRateProfile,
                         customThresholds: customThresholds,
                         restingHeartRateIsCustom: customRestingHeartRate != nil
                     ),
-                    manualRole:
-                        manualRole(from: workout),
+                    manualRole: recordedManualRole,
                     manualModerateMinutes:
                         manualMinutes(
                             ManualWorkoutMetadataKey
@@ -1121,6 +1146,7 @@ final class HealthKitService {
                 )
             )
         }
+
 
         return values
     }
@@ -1210,7 +1236,7 @@ final class HealthKitService {
               let lastDate = referenceDate ?? workouts.last?.startDate,
               let start = calendar.date(
                 byAdding: .day,
-                value: -28,
+                value: -Self.restingHeartRateLookbackDays,
                 to: calendar.startOfDay(for: firstDate)
               )
         else {
@@ -1280,7 +1306,7 @@ final class HealthKitService {
         } else {
             guard let start = calendar.date(
                 byAdding: .day,
-                value: -28,
+                value: -Self.restingHeartRateLookbackDays,
                 to: workoutDay
             ) else {
                 return nil
@@ -1290,13 +1316,11 @@ final class HealthKitService {
                 day >= start && day < workoutDay
             }
 
-            guard priorDays.count >= 3,
-                  let medianRestingRate = median(Array(priorDays.values))
-            else {
+            guard priorDays.count >= 3 else {
                 return nil
             }
 
-            restingHeartRate = medianRestingRate
+            restingHeartRate = priorDays.values.reduce(0, +) / Double(priorDays.count)
         }
 
         return HeartRateReserveProfile(

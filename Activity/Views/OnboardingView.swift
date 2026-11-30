@@ -12,6 +12,9 @@ struct OnboardingView: View {
 
     @State private var page = 0
     @State private var isWorking = false
+    @State private var wantsSmartReminders = false
+    @State private var wantsWorkoutUpdates = false
+    private let lastPage = 3
     @State private var errorMessage:
         String?
 
@@ -39,9 +42,13 @@ struct OnboardingView: View {
 
                             case 1:
                                 appleHealthPage
+                                
+
+                            case 2:
+                                rollingWeekPage
 
                             default:
-                                rollingWeekPage
+                                notificationsPage
                             }
                         }
                         .frame(
@@ -80,7 +87,7 @@ struct OnboardingView: View {
         some View {
 
         HStack(spacing: 8) {
-            ForEach(0..<3, id: \.self) {
+            ForEach(0...lastPage, id: \.self) {
                 index in
 
                 Capsule()
@@ -482,6 +489,30 @@ struct OnboardingView: View {
         Label(text, systemImage: icon)
             .font(.body.weight(.medium))
     }
+        private var notificationsPage: some View {
+            VStack(alignment: .leading, spacing: 20) {
+                Text("Notifications")
+                    .font(.largeTitle.bold())
+
+                Text("Smart reminders suggest useful activity. Workout updates confirm when a newly detected workout joins your rolling week.")
+                    .foregroundStyle(.secondary)
+
+                VStack(spacing: 16) {
+                    Toggle(isOn: $wantsSmartReminders) {
+                        Label("Smart reminders", systemImage: "bell.badge.fill")
+                    }
+
+                    Divider()
+
+                    Toggle(isOn: $wantsWorkoutUpdates) {
+                        Label("New workout updates", systemImage: "figure.run.circle.fill")
+                    }
+                }
+                .activityCard()
+                .disabled(isWorking)
+            }
+        }
+
     
     private var showsHealthConnect: Bool {
         page == 1
@@ -491,7 +522,7 @@ struct OnboardingView: View {
 
     private var primaryActionTitle: LocalizedStringKey {
         if showsHealthConnect { return "Connect Apple Health" }
-        if page == 2 { return "Start" }
+        if page == lastPage { return "Start" }
         return "Continue"
     }
 
@@ -543,6 +574,20 @@ struct OnboardingView: View {
         }
         .disabled(isWorking)
     }
+        
+        private func requestNotificationPermissionIfNeeded() async -> Bool {
+            guard wantsSmartReminders || wantsWorkoutUpdates else { return false }
+
+            let reminders = ReminderService()
+            await reminders.refreshPermission()
+
+            if reminders.permissionState == .notRequested {
+                return await reminders.requestPermission()
+            }
+
+            return reminders.permissionState == .allowed
+        }
+
 
     private func advance() async {
         guard !isWorking else { return }
@@ -560,14 +605,21 @@ struct OnboardingView: View {
             }
         }
 
-        if page < 2 {
+        if page < lastPage {
             page += 1
             return
         }
 
+        let notificationsAllowed = await requestNotificationPermissionIfNeeded()
+
         do {
             let repository = ActivityRepository(modelContext: modelContext)
             try repository.completeOnboarding(ageBand: .adult18To64)
+
+            let defaults = UserDefaults.standard
+            defaults.set(notificationsAllowed && wantsSmartReminders, forKey: ReminderService.enabledKey)
+            defaults.set(notificationsAllowed && wantsWorkoutUpdates, forKey: WorkoutNotificationService.enabledKey)
+
             onCompleted()
         } catch {
             errorMessage = error.localizedDescription

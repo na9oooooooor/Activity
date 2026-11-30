@@ -217,6 +217,7 @@ struct ContentView: View {
                 Task {
                     await prepareDashboard(scope: .fullHistory)
                     startWorkoutObservation()
+                    await updateSmartReminder()
                 }
             }
         }

@@ -256,6 +256,19 @@ final class ActivityRepository {
         try modelContext.save()
     }
     
+    func workoutSyncState() throws -> (storedIDs: Set<String>, settledIDs: Set<String>) {
+            let workouts = try modelContext.fetch(FetchDescriptor<StoredWorkout>())
+            let storedIDs = Set(workouts.map(\.healthKitUUID))
+            let settledIDs = Set(workouts.lazy.filter { workout in
+                workout.hiddenFromEnough == true
+                    || workout.workoutRoleSource == .manualEntry
+                    || workout.intensitySourceRawValue == "userReviewed"
+                    || !workout.workoutRole.includesAerobic
+                    || (workout.intensitySourceRawValue == "heartRateReserve" && workout.intensityTimelineData != nil)
+            }.map(\.healthKitUUID))
+            return (storedIDs: storedIDs, settledIDs: settledIDs)
+        }
+    
     func importWorkouts(
         _ incomingWorkouts: [HealthKitWorkoutValue],
         importedAt: Date = .now
@@ -1749,7 +1762,7 @@ final class ActivityRepository {
         return calendar
     }
 
-    private func activityDayStart(
+    func activityDayStart(
         containing date: Date,
         calendar: Calendar,
         startHour: Int

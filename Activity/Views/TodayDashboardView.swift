@@ -930,7 +930,6 @@ struct TodayDashboardView: View {
     private var activitySummaryCard: some View {
         SevenDayWorkoutChart(
             days: input.activityStripDays,
-            aerobicTargetMinutes: input.targets.aerobicMinimumMinutes,
             timeZoneIdentifier: input.analysisTimeZoneIdentifier
         )
         .opacity(

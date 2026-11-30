@@ -3,7 +3,6 @@ import HealthKit
 
 struct SevenDayWorkoutChart: View {
     let days: [ActivityStripDay]
-    let aerobicTargetMinutes: Double
     let timeZoneIdentifier: String
 
     @Environment(\.locale) private var locale
@@ -12,20 +11,20 @@ struct SevenDayWorkoutChart: View {
     private let plotHeight: CGFloat = 108
     private let labelSpace: CGFloat = 20
 
-    private var dailyPace: Double { aerobicTargetMinutes / 7 }
+    private var gridInterval: Double {
+        let peak = days.map(\.moderateEquivalentMinutes).max() ?? 0
+        let minimumInterval = max(15, peak) / 3
+        let magnitude = pow(10, floor(log10(minimumInterval)))
+        let steps = [1.0, 2.0, 2.5, 5.0, 10.0]
 
-    private var maximumMinutes: Double {
-        max(1, dailyPace * 1.25, days.map(\.moderateEquivalentMinutes).max() ?? 0)
+        return (steps.first { $0 * magnitude >= minimumInterval } ?? 10) * magnitude
     }
+
+    private var maximumMinutes: Double { gridInterval * 3 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 5) {
-                ForEach(days) { day in
-                    dayButton(day)
-                }
-            }
-
+            chartPlot
 
             if let day = days.first(where: { $0.id == selectedDay }), day.hasData {
                 dayDetails(day)
@@ -44,6 +43,55 @@ struct SevenDayWorkoutChart: View {
         }
     }
 
+    private var chartPlot: some View {
+        let interval = gridInterval
+        let ticks = [interval * 2, interval]
+        let rowHeight = plotHeight / 3
+
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("Aerobic min")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            HStack(alignment: .top, spacing: 6) {
+                VStack(alignment: .trailing, spacing: 0) {
+                    ForEach(ticks, id: \.self) { tick in
+                        Text(minutes(tick))
+                            .lineLimit(1)
+                            .frame(height: rowHeight)
+                    }
+                }
+                .font(.caption2)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.top, labelSpace + rowHeight / 2)
+                .accessibilityHidden(true)
+
+                HStack(alignment: .top, spacing: 5) {
+                    ForEach(days) { day in
+                        dayButton(day)
+                    }
+                }
+                .background(alignment: .top) {
+                    Canvas { context, size in
+                        let lines = Path { path in
+                            for row in 1...2 {
+                                let y = labelSpace + CGFloat(row) * rowHeight
+                                path.move(to: CGPoint(x: 0, y: y))
+                                path.addLine(to: CGPoint(x: size.width, y: y))
+                            }
+                        }
+                        context.stroke(lines, with: .color(ActivityTheme.divider.opacity(0.65)), lineWidth: 1)
+                    }
+                    .frame(height: plotHeight + labelSpace)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+                }
+            }
+        }
+    }
+
     private func dayButton(_ day: ActivityStripDay) -> some View {
         let selected = selectedDay == day.id
 
@@ -56,6 +104,8 @@ struct SevenDayWorkoutChart: View {
                         Text(minutes(day.moderateEquivalentMinutes))
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.secondary)
+                            .padding(.horizontal, 3)
+                            .background(ActivityTheme.surface, in: Capsule())
                     }
 
                     bar(day)
@@ -116,18 +166,13 @@ struct SevenDayWorkoutChart: View {
                     ActivityTheme.accent.frame(height: height(for: day.moderateMinutes))
                 }
             }
-            .opacity(day.isToday ? 0.6 : 1)
             .clipShape(RoundedRectangle(cornerRadius: 4))
-            .overlay {
-                if day.isToday {
-                    RoundedRectangle(cornerRadius: 4)
-                        .strokeBorder(ActivityTheme.accent, lineWidth: 1)
-                }
-            }
         } else {
             Capsule().fill(ActivityTheme.divider).frame(height: 2)
         }
     }
+
+
 
     private func workoutMarkers(_ day: ActivityStripDay) -> some View {
         let limit = 2 - min(2, day.strengthWorkoutCount)
